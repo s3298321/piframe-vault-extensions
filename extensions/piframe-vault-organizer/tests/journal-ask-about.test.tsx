@@ -177,6 +177,49 @@ describe('measureTextareaSelectionPoint', () => {
       ta.remove()
     }
   })
+
+  it('clamps selection and fallback coordinates to the visible .org-journal-editor-body scroll container', () => {
+    const body = document.createElement('div')
+    body.className = 'org-journal-editor-body'
+    body.getBoundingClientRect = () =>
+      ({
+        left: 200,
+        top: 180,
+        right: 680,
+        bottom: 500,
+        width: 480,
+        height: 320,
+        x: 200,
+        y: 180,
+        toJSON: () => ({})
+      }) as DOMRect
+
+    const ta = document.createElement('textarea')
+    ta.value = 'Long scrolled journal entry text'
+    // Textarea top is scrolled far above the visible .org-journal-editor-body viewport
+    ta.getBoundingClientRect = () =>
+      ({
+        left: 200,
+        top: -300,
+        right: 680,
+        bottom: 700,
+        width: 480,
+        height: 1000,
+        x: 200,
+        y: -300,
+        toJSON: () => ({})
+      }) as DOMRect
+
+    body.appendChild(ta)
+    document.body.appendChild(body)
+    try {
+      // Fallback when mirror has zero rect must clamp into visible body [180, 500], not -292
+      const fallbackPoint = measureTextareaSelectionPoint(ta, 0, 4)
+      expect(fallbackPoint).toEqual({ x: 440, y: 188 })
+    } finally {
+      body.remove()
+    }
+  })
 })
 
 function makeTactical(overrides: Partial<OrganizerTactical> = {}): OrganizerTactical {
@@ -685,6 +728,88 @@ describe('Organizer journal editor Ask about this UI integration', () => {
     })
 
     expect(host.querySelector('.org-detail-dialog')).toBeNull()
+    expect(host.querySelector('button.pf-ask-about')).toBeNull()
+  })
+
+  it('does not wedge keyboard selection after a right-click mousedown without mouseup', async () => {
+    const harness = createOrganizerHarness({
+      purposes: [],
+      goals: [],
+      tacticals: [makeTactical()],
+      lockedPrivateCount: 0,
+      lockedNameById: { purposes: {}, goals: {} }
+    })
+
+    const { container: host } = await mountAndOpenCard(harness, 'Launch Plan')
+    const entryRow = host.querySelector<HTMLElement>('.org-journal-entry')!
+    await act(async () => {
+      entryRow.click()
+    })
+
+    const ta = host.querySelector<HTMLTextAreaElement>('textarea.org-journal-editor-textarea')!
+    mockTextareaRect(ta)
+
+    // Right-click (button: 2) with OS context menu consuming mouseup
+    await act(async () => {
+      ta.focus()
+      ta.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, button: 2, clientX: 250, clientY: 200 })
+      )
+    })
+
+    // Subsequent keyboard selection must still show the Ask about this pill
+    await act(async () => {
+      ta.setSelectionRange(0, 5)
+      document.dispatchEvent(new Event('selectionchange'))
+    })
+    expect(host.querySelector('button.pf-ask-about')).toBeTruthy()
+  })
+
+  it('dismisses the pill on ancestor .org-detail-columns scroll and window resize', async () => {
+    const harness = createOrganizerHarness({
+      purposes: [],
+      goals: [],
+      tacticals: [makeTactical()],
+      lockedPrivateCount: 0,
+      lockedNameById: { purposes: {}, goals: {} }
+    })
+
+    const { container: host } = await mountAndOpenCard(harness, 'Launch Plan')
+    const entryRow = host.querySelector<HTMLElement>('.org-journal-entry')!
+    await act(async () => {
+      entryRow.click()
+    })
+
+    const ta = host.querySelector<HTMLTextAreaElement>('textarea.org-journal-editor-textarea')!
+    const columns = host.querySelector<HTMLElement>('.org-detail-columns')!
+    mockTextareaRect(ta)
+
+    const selectWord = async () => {
+      await act(async () => {
+        ta.focus()
+        ta.dispatchEvent(
+          new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 240, clientY: 200 })
+        )
+        ta.setSelectionRange(0, 5)
+        ta.dispatchEvent(
+          new MouseEvent('mouseup', { bubbles: true, button: 0, clientX: 290, clientY: 200 })
+        )
+      })
+      expect(host.querySelector('button.pf-ask-about')).toBeTruthy()
+    }
+
+    // Ancestor scroll (.org-detail-columns at narrow viewport)
+    await selectWord()
+    await act(async () => {
+      columns.dispatchEvent(new Event('scroll'))
+    })
+    expect(host.querySelector('button.pf-ask-about')).toBeNull()
+
+    // Window resize
+    await selectWord()
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'))
+    })
     expect(host.querySelector('button.pf-ask-about')).toBeNull()
   })
 

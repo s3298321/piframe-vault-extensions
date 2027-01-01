@@ -191,12 +191,35 @@ export function JournalEditor({
       if (draggingRef.current) return
       emitSelectionOffer(null)
     }
+    const onDocumentScroll = (event: Event): void => {
+      const currentTa = textareaRef.current
+      if (!currentTa) return
+      if (
+        event.target === document ||
+        (event.target instanceof Node && event.target.contains(currentTa))
+      ) {
+        clearAskOffer()
+      }
+    }
+    const onWindowResize = (): void => {
+      clearAskOffer()
+    }
+    const onWindowBlur = (): void => {
+      draggingRef.current = false
+      clearAskOffer()
+    }
     document.addEventListener('mouseup', onDocumentMouseUp)
     document.addEventListener('selectionchange', onSelectionChange)
+    document.addEventListener('scroll', onDocumentScroll, true)
+    window.addEventListener('resize', onWindowResize)
+    window.addEventListener('blur', onWindowBlur)
     ta?.addEventListener('select', onNativeSelect)
     return () => {
       document.removeEventListener('mouseup', onDocumentMouseUp)
       document.removeEventListener('selectionchange', onSelectionChange)
+      document.removeEventListener('scroll', onDocumentScroll, true)
+      window.removeEventListener('resize', onWindowResize)
+      window.removeEventListener('blur', onWindowBlur)
       ta?.removeEventListener('select', onNativeSelect)
       draggingRef.current = false
       clearAskOffer()
@@ -280,7 +303,8 @@ export function JournalEditor({
             clearAskOffer()
             onChange(event.target.value)
           }}
-          onMouseDown={() => {
+          onMouseDown={(event) => {
+            if (event.button !== 0) return
             draggingRef.current = true
             clearAskOffer()
           }}

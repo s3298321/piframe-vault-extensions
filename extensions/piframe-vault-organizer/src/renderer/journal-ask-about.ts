@@ -86,6 +86,37 @@ const MIRROR_STYLE_PROPS = [
   'tabSize'
 ] as const
 
+function getVisibleBounds(
+  textarea: HTMLTextAreaElement,
+  rect: DOMRect
+): { left: number; right: number; top: number; bottom: number } {
+  let left = rect.left
+  let right = rect.right
+  let top = rect.top
+  let bottom = rect.bottom
+
+  const container = textarea.closest('.org-journal-editor-body')
+  if (container) {
+    const containerRect = container.getBoundingClientRect()
+    if (containerRect.width > 0 || containerRect.height > 0) {
+      left = Math.max(left, containerRect.left)
+      right = Math.min(right, containerRect.right)
+      top = Math.max(top, containerRect.top)
+      bottom = Math.min(bottom, containerRect.bottom)
+      if (left > right) {
+        left = containerRect.left
+        right = containerRect.right
+      }
+      if (top > bottom) {
+        top = containerRect.top
+        bottom = containerRect.bottom
+      }
+    }
+  }
+
+  return { left, right, top, bottom }
+}
+
 export function measureTextareaSelectionPoint(
   textarea: HTMLTextAreaElement,
   start: number,
@@ -94,8 +125,9 @@ export function measureTextareaSelectionPoint(
 ): { x: number; y: number } | null {
   const rect = textarea.getBoundingClientRect()
   const hasRect = rect.width > 0 || rect.height > 0
+  const bounds = hasRect ? getVisibleBounds(textarea, rect) : null
 
-  if (typeof document !== 'undefined' && document.body && hasRect) {
+  if (typeof document !== 'undefined' && document.body && hasRect && bounds) {
     const mirror = document.createElement('div')
     try {
       const computed = window.getComputedStyle(textarea)
@@ -134,8 +166,8 @@ export function measureTextareaSelectionPoint(
         const rawX =
           rect.left + (spanRect.left - mirrorRect.left) + spanRect.width / 2 - textarea.scrollLeft
         const rawY = rect.top + (spanRect.top - mirrorRect.top) - textarea.scrollTop
-        const boundedX = Math.min(Math.max(rawX, rect.left), rect.right)
-        const boundedY = Math.min(Math.max(rawY, rect.top), rect.bottom)
+        const boundedX = Math.min(Math.max(rawX, bounds.left), bounds.right)
+        const boundedY = Math.min(Math.max(rawY, bounds.top), bounds.bottom)
         return { x: boundedX, y: boundedY }
       }
     } catch {
@@ -149,10 +181,10 @@ export function measureTextareaSelectionPoint(
     return { x: fallbackPoint.x, y: fallbackPoint.y }
   }
 
-  if (hasRect) {
+  if (bounds) {
     return {
-      x: rect.left + rect.width / 2,
-      y: rect.top + 8
+      x: (bounds.left + bounds.right) / 2,
+      y: Math.min(bounds.top + 8, bounds.bottom)
     }
   }
 
