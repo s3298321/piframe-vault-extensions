@@ -1,6 +1,6 @@
 {
   "name": "piframe-vault-lock",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Post-quantum encrypted vault files and folders (.vlock) implementing the Vault Lock v1 specification for piframe",
   "type": "module",
   "license": "MIT",
@@ -33,7 +33,7 @@
     ]
   },
   "piframe": {
-    "apiVersion": 1,
+    "apiVersion": 2,
     "topics": [
       "Office",
       "Planning",
@@ -64,7 +64,7 @@
     "test:watch": "vitest"
   },
   "devDependencies": {
-    "@piframe/ui": "^0.1.5",
+    "@piframe/ui": "^0.2.0",
     "@types/node": "^22.20.0",
     "jsdom": "^31.3.0",
     "typescript": "^5.9.3",

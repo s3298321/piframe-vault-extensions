@@ -7,7 +7,7 @@ import { OrganizerApp } from '../src/renderer/OrganizerApp'
 import type {
   OrganizerSnapshot,
   OrganizerTactical,
-  VaultWatchEvent,
+  ProjectWatchEvent,
   WorkspaceExtensionContext
 } from '../src/shared/types'
 
@@ -33,7 +33,7 @@ function makeTactical(overrides: Partial<OrganizerTactical> = {}): OrganizerTact
 
 function createHarness(initialSnapshot: OrganizerSnapshot) {
   let currentSnapshot = initialSnapshot
-  let watchHandler: ((event: VaultWatchEvent) => void) | null = null
+  let watchHandler: ((event: ProjectWatchEvent) => void) | null = null
   let snapshotCallCount = 0
   let holdNextSnapshot: ((snap: OrganizerSnapshot) => void) | null = null
   let privacyDelayResolver: ((status: { available: boolean; initialized: boolean; locked: boolean }) => void) | null = null
@@ -69,10 +69,10 @@ function createHarness(initialSnapshot: OrganizerSnapshot) {
     kind: 'workspace',
     extensionId: 'piframe-vault-organizer',
     workspaceId: 'organizer',
-    vaultPath: '/tmp/vault',
+    projectPath: '/tmp/vault',
     theme: { theme: 'bond', effectiveAppearance: 'dark', reducedTransparency: false },
     textScale: 1,
-    vault: {
+    project: {
       getTree: async () => [],
       watch: (handler) => {
         watchHandler = handler
@@ -131,7 +131,7 @@ function createHarness(initialSnapshot: OrganizerSnapshot) {
     setSnapshot: (next: OrganizerSnapshot) => {
       currentSnapshot = next
     },
-    emitWatch: (event: VaultWatchEvent) => {
+    emitWatch: (event: ProjectWatchEvent) => {
       watchHandler?.(event)
     },
     holdSnapshot: () => {
@@ -156,7 +156,7 @@ describe('OrganizerApp live watching, unsaved modal safety, and out-of-order RPC
     vi.useRealTimers()
   })
 
-  it('refreshes live on ctx.vault.watch events inside organizerDir and ignores unrelated paths', async () => {
+  it('refreshes live on ctx.project.watch events inside organizerDir and ignores unrelated paths', async () => {
     vi.useFakeTimers()
     const harness = createHarness({
       purposes: [],

@@ -1,7 +1,7 @@
 /**
  * `piframe.main` backend entry for `piframe-vault-lock`.
  *
- * Registers `VaultLockLayer` with `VaultManager` via `ctx.registerFileLayer`,
+ * Registers `VaultLockLayer` with `ProjectManager` via `ctx.registerFileLayer`,
  * exposes the cross-extension `'vault.privacy'` service for normal project paths,
  * and registers renderer-only `vaultLock.*` RPC methods. Never exposes key material
  * or decryption tools to Pi sessions.
@@ -32,74 +32,74 @@ export function activate(ctx: PiframeMainContext): () => void {
   const unregisterLayer = ctx.registerFileLayer ? ctx.registerFileLayer(layer) : () => {}
 
   const unsubChange = layer.onChange(() => {
-    ctx.emit('vaultLock.statusChanged', layer.getRpcStatus(ctx.vaultPath))
+    ctx.emit('vaultLock.statusChanged', layer.getRpcStatus(ctx.projectPath))
   })
 
-  const requireVaultPath = (): string => {
-    if (!ctx.vaultPath) {
+  const requireProjectPath = (): string => {
+    if (!ctx.projectPath) {
       throw new Error('No vault is currently open.')
     }
-    return ctx.vaultPath
+    return ctx.projectPath
   }
 
   const unregisterPrivacyService = ctx.services?.register(SERVICE_VAULT_PRIVACY, {
-    getStatus: () => layer.getRpcStatus(ctx.vaultPath),
+    getStatus: () => layer.getRpcStatus(ctx.projectPath),
     lock: () => {
       layer.lock()
-      return layer.getRpcStatus(ctx.vaultPath)
+      return layer.getRpcStatus(ctx.projectPath)
     },
     isPrivateFile: (params) => {
-      const vaultPath = requireVaultPath()
+      const projectPath = requireProjectPath()
       const relPath = requireString(asRecord(params), 'path')
-      return layer.isVaultFilePrivate(vaultPath, relPath)
+      return layer.isVaultFilePrivate(projectPath, relPath)
     },
     makeFilePrivate: (params) => {
-      const vaultPath = requireVaultPath()
+      const projectPath = requireProjectPath()
       const relPath = requireString(asRecord(params), 'path')
-      return layer.makeVaultFilePrivate(vaultPath, relPath)
+      return layer.makeVaultFilePrivate(projectPath, relPath)
     },
     makeFilePublic: (params) => {
-      const vaultPath = requireVaultPath()
+      const projectPath = requireProjectPath()
       const relPath = requireString(asRecord(params), 'path')
-      return layer.makeVaultFilePublic(vaultPath, relPath)
+      return layer.makeVaultFilePublic(projectPath, relPath)
     },
     readPrivateText: (params) => {
-      const vaultPath = requireVaultPath()
+      const projectPath = requireProjectPath()
       const relPath = requireString(asRecord(params), 'path')
-      return layer.readVaultPrivateText(vaultPath, relPath)
+      return layer.readVaultPrivateText(projectPath, relPath)
     },
     writePrivateText: (params) => {
-      const vaultPath = requireVaultPath()
+      const projectPath = requireProjectPath()
       const rec = asRecord(params)
       const relPath = requireString(rec, 'path')
       if (typeof rec.content !== 'string') {
         throw new Error("Missing required 'content' parameter.")
       }
-      return layer.writeVaultPrivateText(vaultPath, relPath, rec.content)
+      return layer.writeVaultPrivateText(projectPath, relPath, rec.content)
     },
     renamePrivateFile: (params) => {
-      const vaultPath = requireVaultPath()
+      const projectPath = requireProjectPath()
       const rec = asRecord(params)
       const oldPath = requireString(rec, 'oldPath')
       const newPath = requireString(rec, 'newPath')
-      return layer.renameVaultPrivateFile(vaultPath, oldPath, newPath)
+      return layer.renameVaultPrivateFile(projectPath, oldPath, newPath)
     },
     deletePrivateFile: (params) => {
-      const vaultPath = requireVaultPath()
+      const projectPath = requireProjectPath()
       const relPath = requireString(asRecord(params), 'path')
-      return layer.deleteVaultPrivateFile(vaultPath, relPath)
+      return layer.deleteVaultPrivateFile(projectPath, relPath)
     }
   })
 
-  ctx.registerRpc('vaultLock.getStatus', () => layer.getRpcStatus(ctx.vaultPath))
+  ctx.registerRpc('vaultLock.getStatus', () => layer.getRpcStatus(ctx.projectPath))
 
   ctx.registerRpc('vaultLock.setupPassword', (params): PrivateActionRpcResult => {
-    if (!ctx.vaultPath) {
+    if (!ctx.projectPath) {
       return { ok: false, error: 'No vault is currently open.' }
     }
     try {
       const password = requireString(asRecord(params), 'password')
-      const status = layer.setupPassword(ctx.vaultPath, password)
+      const status = layer.setupPassword(ctx.projectPath, password)
       return { ok: true, status }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
@@ -107,12 +107,12 @@ export function activate(ctx: PiframeMainContext): () => void {
   })
 
   ctx.registerRpc('vaultLock.unlock', (params): PrivateActionRpcResult => {
-    if (!ctx.vaultPath) {
+    if (!ctx.projectPath) {
       return { ok: false, error: 'No vault is currently open.' }
     }
     try {
       const password = requireString(asRecord(params), 'password')
-      const status = layer.unlock(ctx.vaultPath, password)
+      const status = layer.unlock(ctx.projectPath, password)
       return { ok: true, status }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
@@ -121,18 +121,18 @@ export function activate(ctx: PiframeMainContext): () => void {
 
   ctx.registerRpc('vaultLock.lock', (): PrivateActionRpcResult => {
     layer.lock()
-    return { ok: true, status: layer.getRpcStatus(ctx.vaultPath) }
+    return { ok: true, status: layer.getRpcStatus(ctx.projectPath) }
   })
 
   ctx.registerRpc('vaultLock.changePassword', (params): PrivateActionRpcResult => {
-    if (!ctx.vaultPath) {
+    if (!ctx.projectPath) {
       return { ok: false, error: 'No vault is currently open.' }
     }
     try {
       const rec = asRecord(params)
       const currentPassword = requireString(rec, 'currentPassword')
       const newPassword = requireString(rec, 'newPassword')
-      const status = layer.changePassword(ctx.vaultPath, currentPassword, newPassword)
+      const status = layer.changePassword(ctx.projectPath, currentPassword, newPassword)
       return { ok: true, status }
     } catch (err) {
       return { ok: false, error: (err as Error).message }

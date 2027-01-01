@@ -1,11 +1,11 @@
 /**
- * `VaultLockLayer` — implements `VaultFileLayerRegistration` for Vault Lock v1:
+ * `VaultLockLayer` — implements `ProjectFileLayerRegistration` for Vault Lock v1:
  * post-quantum per-file encryption (`.vlock`), recursive folder privacy markers
  * (`.vlock-private`), and vault-level key wrapping (`.vlock-vault`).
  *
  * Key isolation:
  * - The unwrapped 256-bit Vault Master Key (VMK) is kept exclusively inside a private
- *   instance field and zeroed via `vmk.fill(0)` on `lock()`, `onVaultClosed()`, and `dispose()`.
+ *   instance field and zeroed via `vmk.fill(0)` on `lock()`, `onProjectClosed()`, and `dispose()`.
  * - Decrypted file bytes are never cached across calls and never written to temp files on disk.
  */
 
@@ -32,10 +32,10 @@ import type {
   FileWriteContext,
   FileWriteResult,
   PrivateRpcStatus,
-  VaultFileLayerAssetResult,
-  VaultFileLayerRegistration,
-  VaultFileLayerStatusSnapshot,
-  VaultTreeNode
+  ProjectFileLayerAssetResult,
+  ProjectFileLayerRegistration,
+  ProjectFileLayerStatusSnapshot,
+  ProjectTreeNode
 } from '../shared/types'
 import {
   ALGORITHM_SUMMARY,
@@ -255,7 +255,7 @@ function uniqueDuplicateName(
   return `${rootStem} - Copy ${randomUUID().slice(0, 8)}${ext}`
 }
 
-function compareTreeNodes(a: VaultTreeNode, b: VaultTreeNode): number {
+function compareTreeNodes(a: ProjectTreeNode, b: ProjectTreeNode): number {
   if (a.kind !== b.kind) {
     return a.kind === 'folder' ? -1 : 1
   }
@@ -292,7 +292,7 @@ function assertNotReservedName(name: string): void {
   }
 }
 
-export class VaultLockLayer implements VaultFileLayerRegistration {
+export class VaultLockLayer implements ProjectFileLayerRegistration {
   readonly id = 'vault-lock'
   readonly label = 'Vault Lock'
 
@@ -373,7 +373,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
     }
   }
 
-  onVaultClosed(): void {
+  onProjectClosed(): void {
     this.wipeKey()
   }
 
@@ -450,7 +450,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
     return this.getRpcStatus(vaultPath)
   }
 
-  getStatus(vaultPath: string): VaultFileLayerStatusSnapshot {
+  getStatus(vaultPath: string): ProjectFileLayerStatusSnapshot {
     const initialized = this.isInitialized(vaultPath)
     const protectedFileCount = this.countEncryptedFiles(vaultPath)
     const locked = initialized ? !this.isUnlockedForVault(vaultPath) : false
@@ -584,12 +584,12 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
     return this.isFolderMarkedPrivate(vaultPath, normalized)
   }
 
-  transformTree(_vaultPath: string, nodes: VaultTreeNode[]): VaultTreeNode[] {
+  transformTree(_vaultPath: string, nodes: ProjectTreeNode[]): ProjectTreeNode[] {
     const transformLevel = (
-      items: VaultTreeNode[],
+      items: ProjectTreeNode[],
       isRoot: boolean,
       parentPrivate: boolean
-    ): { nodes: VaultTreeNode[]; hasPrivateMarker: boolean } => {
+    ): { nodes: ProjectTreeNode[]; hasPrivateMarker: boolean } => {
       let hasPrivateMarker = false
       const plainNames = new Set<string>()
 
@@ -609,7 +609,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
       }
 
       const levelPrivate = parentPrivate || hasPrivateMarker
-      const out: VaultTreeNode[] = []
+      const out: ProjectTreeNode[] = []
       for (const item of items) {
         if (item.kind === 'file') {
           if (item.name.toLowerCase() === FOLDER_MARKER_FILE) continue
@@ -753,7 +753,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
     }
   }
 
-  readAssetBytes(vaultPath: string, logicalRelPath: string): VaultFileLayerAssetResult | null {
+  readAssetBytes(vaultPath: string, logicalRelPath: string): ProjectFileLayerAssetResult | null {
     const normalized = normalizeRelPath(logicalRelPath)
     if (isInsideReservedDir(normalized)) return null
     if (this.hasPlaintextFile(vaultPath, normalized)) return null
@@ -1053,7 +1053,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
     parentRelPath: string,
     name: string,
     initialContent?: string
-  ): VaultTreeNode | null {
+  ): ProjectTreeNode | null {
     const safeParent = normalizeRelPath(parentRelPath, { allowEmpty: true })
     if (isInsideReservedDir(safeParent) || (safeParent.length === 0 && RESERVED_DIRS.has(name.trim()))) {
       return null
@@ -1092,7 +1092,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
     }
   }
 
-  createFolder(vaultPath: string, parentRelPath: string, name: string): VaultTreeNode | null {
+  createFolder(vaultPath: string, parentRelPath: string, name: string): ProjectTreeNode | null {
     const safeParent = normalizeRelPath(parentRelPath, { allowEmpty: true })
     if (isInsideReservedDir(safeParent) || (safeParent.length === 0 && RESERVED_DIRS.has(name.trim()))) {
       return null
@@ -1131,7 +1131,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
     vaultPath: string,
     logicalRelPath: string,
     newName: string
-  ): { oldRelPath: string; newRelPath: string; node: VaultTreeNode } | null {
+  ): { oldRelPath: string; newRelPath: string; node: ProjectTreeNode } | null {
     const oldLogical = normalizeRelPath(logicalRelPath)
     if (isInsideReservedDir(oldLogical)) return null
 
@@ -1241,7 +1241,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
     walk(srcDirAbs, destDirAbs, forceEncrypt)
   }
 
-  duplicate(vaultPath: string, logicalRelPath: string): VaultTreeNode | null {
+  duplicate(vaultPath: string, logicalRelPath: string): ProjectTreeNode | null {
     const sourceLogical = normalizeRelPath(logicalRelPath)
     if (isInsideReservedDir(sourceLogical)) return null
 
@@ -1328,7 +1328,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
     vaultPath: string,
     sourceLogicalRelPath: string,
     targetFolderRelPath: string
-  ): VaultTreeNode | null {
+  ): ProjectTreeNode | null {
     const sourceLogical = normalizeRelPath(sourceLogicalRelPath)
     const targetFolder = normalizeRelPath(targetFolderRelPath, { allowEmpty: true })
     if (isInsideReservedDir(sourceLogical)) return null
@@ -1494,7 +1494,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
     vaultPath: string,
     sourceLogicalRelPath: string,
     targetFolderRelPath: string
-  ): { oldRelPath: string; newRelPath: string; node: VaultTreeNode } | null {
+  ): { oldRelPath: string; newRelPath: string; node: ProjectTreeNode } | null {
     const sourceLogical = normalizeRelPath(sourceLogicalRelPath)
     const targetFolder = normalizeRelPath(targetFolderRelPath, { allowEmpty: true })
 
@@ -1581,7 +1581,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
     vaultPath: string,
     targetFolderRelPath: string,
     sourcePaths: string[]
-  ): VaultTreeNode[] | null {
+  ): ProjectTreeNode[] | null {
     const targetFolder = normalizeRelPath(targetFolderRelPath, { allowEmpty: true })
     if (isInsideReservedDir(targetFolder) || !this.isFolderMarkedPrivate(vaultPath, targetFolder)) {
       return null
@@ -1638,7 +1638,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
       }
     }
 
-    const imported: VaultTreeNode[] = []
+    const imported: ProjectTreeNode[] = []
     for (const rawSource of sourcePaths) {
       if (typeof rawSource !== 'string' || rawSource.trim().length === 0) continue
       const srcAbs = path.resolve(rawSource)
@@ -1699,7 +1699,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
 
   // --- Context Actions (Make Private / Make Public) ---
 
-  getContextActions(_vaultPath: string, node: VaultTreeNode): FileTreeContextAction[] {
+  getContextActions(_vaultPath: string, node: ProjectTreeNode): FileTreeContextAction[] {
     let normalized = ''
     try {
       normalized = normalizeRelPath(node.path, { allowEmpty: true })

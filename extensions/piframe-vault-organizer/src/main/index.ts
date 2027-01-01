@@ -36,7 +36,7 @@ import {
   type PiframeMainContext,
   type TacticalActionStatus,
   type TacticalState,
-  type VaultTreeNode
+  type ProjectTreeNode
 } from '../shared/types'
 import { OrganizerStore } from './store'
 
@@ -351,10 +351,10 @@ export function activate(ctx: PiframeMainContext): () => void {
 
   let cachedStore: OrganizerStore | null = null
   const getStore = (): OrganizerStore | null => {
-    if (!ctx.vaultPath) return null
+    if (!ctx.projectPath) return null
     const dir = readConfiguredOrganizerDir()
     if (!cachedStore || cachedStore.getOrganizerDir() !== dir) {
-      cachedStore = new OrganizerStore({ vaultPath: ctx.vaultPath, privacy, organizerDir: dir })
+      cachedStore = new OrganizerStore({ vaultPath: ctx.projectPath, privacy, organizerDir: dir })
     }
     return cachedStore
   }
@@ -391,7 +391,7 @@ export function activate(ctx: PiframeMainContext): () => void {
   }
 
   const bridge: OrganizerGlobalBridge = {
-    vaultPath: ctx.vaultPath,
+    vaultPath: ctx.projectPath,
     getOrganizerDir: readConfiguredOrganizerDir,
     getActiveItem: () => {
       if (!activeItem) return null
@@ -912,8 +912,8 @@ export function activate(ctx: PiframeMainContext): () => void {
 
   const unregisterContextActions = ctx.registerFileTreeContextActions({
     getContextActions: async (
-      _vaultPath: string,
-      node: VaultTreeNode
+      _projectPath: string,
+      node: ProjectTreeNode
     ): Promise<FileTreeContextAction[]> => {
       const s = getStore()
       if (!s || isEscapingRelPath(node.path) || isInternalConfigPath(node.path)) {

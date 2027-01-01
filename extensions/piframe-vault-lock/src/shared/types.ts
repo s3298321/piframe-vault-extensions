@@ -8,7 +8,7 @@ export interface ThemeState {
   reducedTransparency: boolean
 }
 
-export interface VaultTreeNode {
+export interface ProjectTreeNode {
   path: string
   name: string
   kind: 'file' | 'folder'
@@ -18,7 +18,7 @@ export interface VaultTreeNode {
   badge?: string
   protected?: boolean
   contextActions?: FileTreeContextAction[]
-  children?: VaultTreeNode[]
+  children?: ProjectTreeNode[]
 }
 
 export interface FileStatResult {
@@ -62,17 +62,17 @@ export type FileLayerActionResult =
   | { status: 'needs_auth'; mode: 'setup' | 'unlock'; reason?: string }
   | { status: 'error'; message: string }
 
-export type VaultFileLayerAssetResult =
+export type ProjectFileLayerAssetResult =
   | { status: 'ok'; bytes: Uint8Array; isProtected: boolean }
   | { status: 'locked' }
 
-export interface VaultFileLayerStatusSnapshot {
+export interface ProjectFileLayerStatusSnapshot {
   initialized: boolean
   locked: boolean
   protectedFileCount: number
 }
 
-export interface PrivateRpcStatus extends VaultFileLayerStatusSnapshot {
+export interface PrivateRpcStatus extends ProjectFileLayerStatusSnapshot {
   vaultPath: string | null
   algorithmSummary: string
 }
@@ -92,7 +92,7 @@ export interface FileLayerPromptContext {
   readonly kind: 'fileLayerPrompt'
   readonly extensionId: string
   readonly mode: 'unlock' | 'setup'
-  readonly vaultPath: string
+  readonly projectPath: string
   readonly targetPath?: string | null
   readonly reason?: string
   readonly theme: ThemeState
@@ -106,7 +106,7 @@ export interface SettingsTabExtensionContext {
   readonly extensionId: string
   readonly tabId: string
   readonly tabKey: `ext:${string}:${string}`
-  readonly vaultPath: string | null
+  readonly projectPath: string | null
   readonly projectTrusted: boolean
   readonly theme: ThemeState
   readonly rpc: ExtensionRpcApi
@@ -115,72 +115,72 @@ export interface SettingsTabExtensionContext {
 
 export type BackendRpcHandler = (params: unknown) => Promise<unknown> | unknown
 
-export interface VaultFileLayerRegistration {
+export interface ProjectFileLayerRegistration {
   readonly id: string
   readonly label: string
-  transformTree: (vaultPath: string, nodes: VaultTreeNode[]) => VaultTreeNode[]
+  transformTree: (projectPath: string, nodes: ProjectTreeNode[]) => ProjectTreeNode[]
   isMetadataPath: (diskRelPath: string) => boolean
   toLogicalPath: (diskRelPath: string) => string | null
-  isProtectedPath: (vaultPath: string, logicalRelPath: string) => boolean
-  getStatus: (vaultPath: string) => VaultFileLayerStatusSnapshot
+  isProtectedPath: (projectPath: string, logicalRelPath: string) => boolean
+  getStatus: (projectPath: string) => ProjectFileLayerStatusSnapshot
   onChange?: (listener: () => void) => () => void
   lock: () => void
-  onVaultClosed?: () => void
-  statFile?: (vaultPath: string, logicalRelPath: string) => FileStatResult | null
-  readText?: (vaultPath: string, logicalRelPath: string) => FileTextResult | null
-  readBytes?: (vaultPath: string, logicalRelPath: string) => FileBytesResult | null
-  readAssetBytes?: (vaultPath: string, logicalRelPath: string) => VaultFileLayerAssetResult | null
+  onProjectClosed?: () => void
+  statFile?: (projectPath: string, logicalRelPath: string) => FileStatResult | null
+  readText?: (projectPath: string, logicalRelPath: string) => FileTextResult | null
+  readBytes?: (projectPath: string, logicalRelPath: string) => FileBytesResult | null
+  readAssetBytes?: (projectPath: string, logicalRelPath: string) => ProjectFileLayerAssetResult | null
   writeText?: (
-    vaultPath: string,
+    projectPath: string,
     logicalRelPath: string,
     content: string,
     expectedHash?: string | null,
     context?: FileWriteContext
   ) => FileWriteResult | null
   writeBytes?: (
-    vaultPath: string,
+    projectPath: string,
     logicalRelPath: string,
     bytes: Uint8Array,
     expectedHash?: string | null,
     context?: FileWriteContext
   ) => FileBinaryWriteResult | null
   createFile?: (
-    vaultPath: string,
+    projectPath: string,
     parentRelPath: string,
     name: string,
     initialContent?: string
-  ) => VaultTreeNode | null
+  ) => ProjectTreeNode | null
   createFolder?: (
-    vaultPath: string,
+    projectPath: string,
     parentRelPath: string,
     name: string
-  ) => VaultTreeNode | null
+  ) => ProjectTreeNode | null
   rename?: (
-    vaultPath: string,
+    projectPath: string,
     logicalRelPath: string,
     newName: string
-  ) => { oldRelPath: string; newRelPath: string; node: VaultTreeNode } | null
-  duplicate?: (vaultPath: string, logicalRelPath: string) => VaultTreeNode | null
+  ) => { oldRelPath: string; newRelPath: string; node: ProjectTreeNode } | null
+  duplicate?: (projectPath: string, logicalRelPath: string) => ProjectTreeNode | null
   copy?: (
-    vaultPath: string,
+    projectPath: string,
     sourceLogicalRelPath: string,
     targetFolderRelPath: string
-  ) => VaultTreeNode | null
-  delete?: (vaultPath: string, logicalRelPath: string) => string | null
+  ) => ProjectTreeNode | null
+  delete?: (projectPath: string, logicalRelPath: string) => string | null
   move?: (
-    vaultPath: string,
+    projectPath: string,
     sourceLogicalRelPath: string,
     targetFolderRelPath: string
-  ) => { oldRelPath: string; newRelPath: string; node: VaultTreeNode } | null
-  resolveRevealPath?: (vaultPath: string, logicalRelPath: string) => string | null
+  ) => { oldRelPath: string; newRelPath: string; node: ProjectTreeNode } | null
+  resolveRevealPath?: (projectPath: string, logicalRelPath: string) => string | null
   importDropped?: (
-    vaultPath: string,
+    projectPath: string,
     targetFolderRelPath: string,
     sourcePaths: string[]
-  ) => VaultTreeNode[] | null
-  getContextActions?: (vaultPath: string, node: VaultTreeNode) => FileTreeContextAction[]
+  ) => ProjectTreeNode[] | null
+  getContextActions?: (projectPath: string, node: ProjectTreeNode) => FileTreeContextAction[]
   runContextAction?: (
-    vaultPath: string,
+    projectPath: string,
     actionId: string,
     logicalRelPath: string
   ) => Promise<FileLayerActionResult>
@@ -197,9 +197,9 @@ export interface ExtensionBackendServicesApi {
 export interface PiframeMainContext {
   extensionId: string
   extensionDir: string
-  vaultPath: string | null
+  projectPath: string | null
   registerRpc: (method: string, handler: BackendRpcHandler) => void
   emit: (event: string, payload?: unknown) => void
   services?: ExtensionBackendServicesApi
-  registerFileLayer?: (layer: VaultFileLayerRegistration) => () => void
+  registerFileLayer?: (layer: ProjectFileLayerRegistration) => () => void
 }

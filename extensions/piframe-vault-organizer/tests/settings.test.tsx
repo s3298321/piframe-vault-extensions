@@ -33,7 +33,7 @@ describe('piframe-vault-organizer SettingsApp (Storage Folder)', () => {
       extensionId: 'piframe-vault-organizer',
       tabId: 'organizer',
       tabKey: 'ext:piframe-vault-organizer:organizer',
-      vaultPath: '/tmp/vault',
+      projectPath: '/tmp/vault',
       projectTrusted: true,
       theme: { theme: 'bond', effectiveAppearance: 'dark', reducedTransparency: false },
       rpc: {
@@ -98,5 +98,52 @@ describe('piframe-vault-organizer SettingsApp (Storage Folder)', () => {
       await Promise.resolve()
     })
     expect(setMock).toHaveBeenCalledWith(SETTING_ORGANIZER_DIR, 'planning/board', 'project')
+  })
+
+  it('disables This Project scope when no trusted project is open', async () => {
+    const store = new Map<string, unknown>([[SETTING_ORGANIZER_DIR, 'organizer']])
+    const ctx: SettingsTabExtensionContext = {
+      kind: 'settingsTab',
+      extensionId: 'piframe-vault-organizer',
+      tabId: 'organizer',
+      tabKey: 'ext:piframe-vault-organizer:organizer',
+      projectPath: null,
+      projectTrusted: false,
+      theme: { theme: 'bond', effectiveAppearance: 'dark', reducedTransparency: false },
+      rpc: {
+        call: vi.fn(async () => null) as unknown as SettingsTabExtensionContext['rpc']['call'],
+        onEvent: () => () => {}
+      },
+      settings: {
+        getAll: async () => Object.fromEntries(store),
+        get: async <T = unknown>(key: string) => store.get(key) as T,
+        set: async () => {},
+        delete: async () => {},
+        reset: async () => {},
+        onChange: () => () => {}
+      },
+      onThemeChange: () => () => {},
+      onOpenSettings: () => {},
+      onClose: () => {}
+    }
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+
+    await act(async () => {
+      root!.render(<SettingsApp ctx={ctx} />)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+    const projectBtn = buttons.find((b) => b.textContent?.includes('This Project'))
+    const globalBtn = buttons.find((b) => b.textContent?.includes('Global'))
+    expect(projectBtn).toBeDefined()
+    expect(projectBtn?.disabled).toBe(true)
+    expect(globalBtn).toBeDefined()
+    expect(globalBtn?.disabled).toBe(false)
+    expect(globalBtn?.getAttribute('aria-pressed')).toBe('true')
   })
 })

@@ -15,7 +15,7 @@ Local post-quantum file & folder encryption for `piframe` implementing the open 
 ### [`piframe-vault-organizer`](./extensions/piframe-vault-organizer)
 Visual Purpose → Strategic Goal → Tactical Goal workspace for `piframe` managing plain JSON (and optional `.json.vlock`) files under a configurable vault folder (default `organizer/`).
 - Pointer-only **Storage Folder** setting (`organizerDir`, default `organizer`) in **Settings → Organizer**.
-- Live workspace updates via `ctx.vault.watch` when external agents edit files on disk, with non-destructive conflict protection for unsaved modal edits.
+- Live workspace updates via `ctx.project.watch` when external agents edit files on disk, with non-destructive conflict protection for unsaved modal edits.
 - Folder-level `.vlock-private` awareness (forces `.json.vlock` and suppresses plaintext `activity.jsonl` inside private subtrees).
 - Registers **only 4 pure UI awareness/navigation Pi tools** (`organizer_get_active_item`, `organizer_open_item`, `organizer_close_item`, `organizer_set_filters`) — zero domain CRUD tools, leaving file edits to standard agent tools guided by the vendored `vault-organizer` skill (`skills/vault-organizer/`).
 
@@ -60,6 +60,12 @@ node scripts/migrate-legacy-vault.mjs /path/to/vault
 ```
 
 All `.vlock*` outputs are staged and verified in memory before any legacy `.pifenc`/`.pifprivate`/`.piflock-vault` file is removed; any mid-migration error rolls back all staged files and leaves the original vault untouched.
+
+## Compatibility & Publish Order
+
+These `0.2.0` packages target `piframe` host **`apiVersion: 2`** (`ctx.project`, `ctx.projectPath`, `ProjectTreeNode`, `ProjectFileLayerRegistration`, `onProjectClosed`, `globalThis.__PIFRAME__.getProjectPath()`) and depend on **`@piframe/ui@^0.2.0`**, **`@piframe/navigation@^0.2.0`**, and **`@piframe/activity-log@^0.2.0`** as `devDependencies`.
+
+Publish `@piframe/{ui,navigation,activity-log}@0.2.0` from `piframe` before running `npm ci` in `piframe-vault-extensions` CI or publishing `piframe-vault-lock@0.2.0` and `piframe-vault-organizer@0.2.0`.
 
 ## Development & Verification
 

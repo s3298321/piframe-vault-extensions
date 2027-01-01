@@ -36,7 +36,7 @@ import {
   type UpdatePurposeInput,
   type UpdateTacticalActionInput,
   type UpdateTacticalInput,
-  type VaultTreeNode,
+  type ProjectTreeNode,
   type WorkspaceExtensionContext
 } from '../shared/types'
 import { CreateItemModal } from './components/CreateItemModal'
@@ -67,9 +67,9 @@ function isInternalVaultPath(relPath: string): boolean {
   )
 }
 
-function flattenVaultTreeForAssociations(nodes: VaultTreeNode[]): AssociationRepertoireItem[] {
+function flattenVaultTreeForAssociations(nodes: ProjectTreeNode[]): AssociationRepertoireItem[] {
   const out: AssociationRepertoireItem[] = []
-  const visit = (list: VaultTreeNode[]): void => {
+  const visit = (list: ProjectTreeNode[]): void => {
     for (const node of list) {
       if (isInternalVaultPath(node.path)) continue
       out.push({
@@ -406,7 +406,7 @@ export function OrganizerApp({ ctx }: OrganizerAppProps): JSX.Element {
       }, 150)
     }
 
-    const unsubWatch = ctx.vault.watch((event) => {
+    const unsubWatch = ctx.project.watch((event) => {
       if (!mountedRef.current) return
       if (event.type === 'tree-changed') {
         scheduleRefresh()
@@ -423,7 +423,7 @@ export function OrganizerApp({ ctx }: OrganizerAppProps): JSX.Element {
       if (debounceTimer !== null) clearTimeout(debounceTimer)
       unsubWatch()
     }
-  }, [ctx.vault, refreshPrivacyStatus, refreshSnapshot])
+  }, [ctx.project, refreshPrivacyStatus, refreshSnapshot])
 
   useEffect(() => {
     const unsubFileLayer = ctx.fileLayer.onStatusChanged((status) => {
@@ -1049,12 +1049,12 @@ export function OrganizerApp({ ctx }: OrganizerAppProps): JSX.Element {
   const handleListAssociationRepertoire = useCallback(
     async (source: string): Promise<AssociationRepertoireItem[]> => {
       if (source === 'filesystem') {
-        const tree = await ctx.vault.getTree()
+        const tree = await ctx.project.getTree()
         return flattenVaultTreeForAssociations(Array.isArray(tree) ? tree : [])
       }
       return rpc.listAssociationRepertoire(source)
     },
-    [ctx.vault, rpc]
+    [ctx.project, rpc]
   )
 
   const handleSubscribeSourcesChanged = useCallback(

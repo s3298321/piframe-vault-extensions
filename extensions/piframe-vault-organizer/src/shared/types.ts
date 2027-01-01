@@ -48,7 +48,7 @@ export function normalizeOrganizerDir(raw: unknown): string {
 
 // =============================================================================
 // piframe Host Context Contracts (mirrors src/main/extensions/manager.ts,
-// src/main/vault/manager.ts, src/shared/types.ts, and ExtensionHost.tsx)
+// src/main/project/manager.ts, src/shared/types.ts, and ExtensionHost.tsx)
 // =============================================================================
 
 export interface ThemeState {
@@ -81,7 +81,7 @@ export type FileLayerActionResult =
   | { status: 'needs_auth'; mode: 'setup' | 'unlock'; reason?: string }
   | { status: 'error'; message: string }
 
-export interface VaultFileLayerStatus {
+export interface ProjectFileLayerStatus {
   registered: boolean
   extensionId: string | null
   label: string | null
@@ -91,7 +91,7 @@ export interface VaultFileLayerStatus {
   protectedFileCount: number
 }
 
-export interface VaultTreeNode {
+export interface ProjectTreeNode {
   path: string
   name: string
   kind: 'file' | 'folder'
@@ -101,10 +101,10 @@ export interface VaultTreeNode {
   badge?: string
   protected?: boolean
   contextActions?: FileTreeContextAction[]
-  children?: VaultTreeNode[]
+  children?: ProjectTreeNode[]
 }
 
-export interface VaultWatchEvent {
+export interface ProjectWatchEvent {
   type: 'tree-changed' | 'file-changed' | 'file-removed'
   path?: string
   mtimeMs?: number
@@ -114,11 +114,11 @@ export type BackendRpcHandler = (params: unknown) => Promise<unknown> | unknown
 
 export interface FileTreeContextActionProvider {
   getContextActions: (
-    vaultPath: string,
-    node: VaultTreeNode
+    projectPath: string,
+    node: ProjectTreeNode
   ) => FileTreeContextAction[] | Promise<FileTreeContextAction[]>
   runContextAction: (
-    vaultPath: string,
+    projectPath: string,
     actionId: string,
     logicalRelPath: string
   ) => Promise<FileLayerActionResult> | FileLayerActionResult
@@ -133,8 +133,8 @@ export interface ExtensionBackendServicesApi {
 }
 
 export interface ExtensionBackendFileLayerApi {
-  getStatus: () => VaultFileLayerStatus
-  onStatusChanged: (cb: (status: VaultFileLayerStatus) => void) => () => void
+  getStatus: () => ProjectFileLayerStatus
+  onStatusChanged: (cb: (status: ProjectFileLayerStatus) => void) => () => void
   lock: () => void
 }
 
@@ -184,7 +184,7 @@ export interface ExtensionBackendSettingsApi {
 export interface PiframeMainContext {
   extensionId: string
   extensionDir: string
-  vaultPath: string | null
+  projectPath: string | null
   registerRpc: (method: string, handler: BackendRpcHandler) => void
   emit: (event: string, payload?: unknown) => void
   settings: ExtensionBackendSettingsApi
@@ -224,7 +224,7 @@ export interface SettingsTabExtensionContext {
   readonly extensionId: string
   readonly tabId: string
   readonly tabKey: `ext:${string}:${string}`
-  readonly vaultPath: string | null
+  readonly projectPath: string | null
   readonly projectTrusted: boolean
   readonly theme: ThemeState
   readonly rpc: ExtensionRpcApi
@@ -246,8 +246,8 @@ export interface ExtensionServicesApi {
 }
 
 export interface ExtensionFileLayerApi {
-  getStatus: () => Promise<VaultFileLayerStatus>
-  onStatusChanged: (cb: (status: VaultFileLayerStatus) => void) => () => void
+  getStatus: () => Promise<ProjectFileLayerStatus>
+  onStatusChanged: (cb: (status: ProjectFileLayerStatus) => void) => () => void
   requestAuth: (opts?: { mode?: 'unlock' | 'setup'; reason?: string }) => Promise<boolean>
   lock: () => Promise<void>
 }
@@ -256,12 +256,12 @@ export interface WorkspaceExtensionContext {
   readonly kind: 'workspace'
   readonly extensionId: string
   readonly workspaceId: string
-  readonly vaultPath: string
+  readonly projectPath: string
   readonly theme: ThemeState
   readonly textScale: number
-  readonly vault: {
-    getTree: () => Promise<VaultTreeNode[]>
-    watch: (handler: (event: VaultWatchEvent) => void) => () => void
+  readonly project: {
+    getTree: () => Promise<ProjectTreeNode[]>
+    watch: (handler: (event: ProjectWatchEvent) => void) => () => void
   }
   readonly rpc: ExtensionRpcApi
   readonly settings: ExtensionSettingsApi

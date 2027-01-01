@@ -93,7 +93,7 @@ describe('piframe-vault-organizer Pi extension (4 pure UI tools only)', () => {
 
       const dispatched: Array<Record<string, unknown>> = []
       ;(globalThis as Record<string, unknown>).__PIFRAME__ = {
-        getVaultPath: () => vaultDir,
+        getProjectPath: () => vaultDir,
         navigation: {
           navigateWorkspace: async (req: Record<string, unknown>) => {
             dispatched.push(req)
@@ -152,11 +152,15 @@ describe('piframe-vault-organizer Pi extension (4 pure UI tools only)', () => {
     }
   })
 
-  it('bundles vendored vault-organizer skill matching package.json manifest', () => {
+  it('bundles vendored vault-organizer skill matching package.json manifest (0.2.0 / apiVersion 2)', () => {
     const pkg = JSON.parse(readFileSync(path.join(EXT_ROOT, 'package.json'), 'utf8')) as {
+      version?: string
       files?: string[]
       pi?: { skills?: string[] }
+      piframe?: { apiVersion?: number }
     }
+    expect(pkg.version).toBe('0.2.0')
+    expect(pkg.piframe?.apiVersion).toBe(2)
     expect(pkg.files).toContain('skills/')
     expect(pkg.pi?.skills).toContain('./skills')
     expect(existsSync(path.join(EXT_ROOT, 'skills/vault-organizer/SKILL.md'))).toBe(true)

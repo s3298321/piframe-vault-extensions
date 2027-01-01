@@ -20,7 +20,7 @@ import {
 } from '../shared/types'
 
 export function SettingsApp({ ctx }: { ctx: SettingsTabExtensionContext }): JSX.Element {
-  const canUseProjectScope = Boolean(ctx.vaultPath && ctx.projectTrusted)
+  const canUseProjectScope = Boolean(ctx.projectPath && ctx.projectTrusted)
   const [scope, setScope] = useState<'user' | 'project'>(() =>
     canUseProjectScope ? 'project' : 'user'
   )
@@ -154,9 +154,12 @@ export function SettingsApp({ ctx }: { ctx: SettingsTabExtensionContext }): JSX.
         title="Organizer"
         lead="Configure the vault folder and optional hierarchy layers for your Organizer board."
         actions={
-          canUseProjectScope ? (
-            <SettingsScopeSwitch value={scope} onChange={setScope} />
-          ) : undefined
+          <SettingsScopeSwitch
+            value={scope}
+            onChange={setScope}
+            projectLabel="This Project"
+            projectDisabled={!canUseProjectScope}
+          />
         }
       />
 

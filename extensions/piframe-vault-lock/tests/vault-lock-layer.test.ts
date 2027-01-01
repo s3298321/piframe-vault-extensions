@@ -16,15 +16,15 @@ import {
   VAULT_KEY_FILE,
   VaultLockLayer
 } from '../src/main/vault-lock-layer'
-import type { BackendRpcHandler, PiframeMainContext, VaultTreeNode } from '../src/shared/types'
+import type { BackendRpcHandler, PiframeMainContext, ProjectTreeNode } from '../src/shared/types'
 
 const FAST_SCRYPT: ScryptParams = { N: 1024, r: 8, p: 1, dkLen: 32 }
 
 function makeTreeNode(
   relPath: string,
   kind: 'file' | 'folder',
-  children?: VaultTreeNode[]
-): VaultTreeNode {
+  children?: ProjectTreeNode[]
+): ProjectTreeNode {
   const name = path.posix.basename(relPath)
   const extIdx = name.lastIndexOf('.')
   const extension = kind === 'file' && extIdx > 0 ? name.slice(extIdx + 1).toLowerCase() : ''
@@ -91,7 +91,7 @@ describe('VaultLockLayer (.vlock v1)', () => {
     expect(layer.isProtectedPath(vaultDir, 'journal/2027/stray.md')).toBe(true)
 
     // transformTree propagates parentPrivate recursively and badges stray plaintext
-    const rawTree: VaultTreeNode[] = [
+    const rawTree: ProjectTreeNode[] = [
       makeTreeNode('journal', 'folder', [
         makeTreeNode(`journal/${FOLDER_MARKER_FILE}`, 'file'),
         makeTreeNode('journal/2027', 'folder', [
@@ -151,7 +151,7 @@ describe('VaultLockLayer (.vlock v1)', () => {
     const ctx: PiframeMainContext = {
       extensionId: 'piframe-vault-lock',
       extensionDir: vaultDir,
-      vaultPath: vaultDir,
+      projectPath: vaultDir,
       registerRpc: (m, h) => rpcs.set(m, h),
       emit: () => {},
       services: {
@@ -319,5 +319,19 @@ describe('VaultLockLayer (.vlock v1)', () => {
     expect(() => layer.writeVaultPrivateText(vaultDir, '.PiFrame/settings.json', '{}')).toThrow(
       /\.pi|\.piframe|reserved/i
     )
+  })
+
+  it('implements onProjectClosed() to wipe unlocked key and targets apiVersion 2 / 0.2.0', () => {
+    const pkg = JSON.parse(
+      readFileSync(path.resolve(import.meta.dirname, '..', 'package.json'), 'utf8')
+    ) as { version?: string; piframe?: { apiVersion?: number } }
+    expect(pkg.version).toBe('0.2.0')
+    expect(pkg.piframe?.apiVersion).toBe(2)
+
+    layer.setupPassword(vaultDir, 'pw-1234')
+    expect(layer.getStatus(vaultDir).locked).toBe(false)
+    expect(typeof layer.onProjectClosed).toBe('function')
+    layer.onProjectClosed()
+    expect(layer.getStatus(vaultDir).locked).toBe(true)
   })
 })
