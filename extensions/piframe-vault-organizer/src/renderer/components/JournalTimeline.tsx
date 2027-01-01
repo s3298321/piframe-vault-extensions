@@ -1,6 +1,15 @@
-import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+  type MouseEvent
+} from 'react'
 import { Button, IconButton, SearchInput } from '@piframe/ui/react'
 import type { JournalEntry } from '../../shared/types'
+import { measureTextareaSelectionPoint } from '../journal-ask-about'
 
 export function formatJournalTimestamp(iso: string): string {
   const parsed = Date.parse(iso)
@@ -63,6 +72,13 @@ function countWords(text: string): number {
   return trimmed.split(/\s+/).length
 }
 
+export interface JournalAskSelectionOffer {
+  text: string
+  x: number
+  y: number
+  collapse: () => void
+}
+
 export interface JournalEditorProps {
   editingEntry: JournalEntry | null
   value: string
@@ -70,6 +86,7 @@ export interface JournalEditorProps {
   focusSignal?: number
   onChange: (next: string) => void
   onSaveNew: () => Promise<void> | void
+  onAskSelectionChange?: (offer: JournalAskSelectionOffer | null) => void
 }
 
 export function JournalEditor({
@@ -78,19 +95,113 @@ export function JournalEditor({
   saving,
   focusSignal = 0,
   onChange,
-  onSaveNew
+  onSaveNew,
+  onAskSelectionChange
 }: JournalEditorProps): JSX.Element {
   const isEditing = editingEntry !== null
   const editingEntryId = editingEntry?.id ?? null
   const wordCount = countWords(value)
   const bodyRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const draggingRef = useRef(false)
+  const onAskSelectionChangeRef = useRef(onAskSelectionChange)
+  onAskSelectionChangeRef.current = onAskSelectionChange
+
+  const clearAskOffer = useCallback((): void => {
+    onAskSelectionChangeRef.current?.(null)
+  }, [])
+
+  const emitSelectionOffer = useCallback(
+    (fallbackPoint?: { x: number; y: number } | null): void => {
+      const cb = onAskSelectionChangeRef.current
+      if (!cb) return
+      const ta = textareaRef.current
+      if (!ta || ta.closest('[inert], [aria-hidden="true"]')) {
+        cb(null)
+        return
+      }
+      const start = ta.selectionStart ?? 0
+      const end = ta.selectionEnd ?? 0
+      if (end <= start) {
+        cb(null)
+        return
+      }
+      const selected = ta.value.slice(start, end).trim()
+      if (!selected) {
+        cb(null)
+        return
+      }
+      const point = measureTextareaSelectionPoint(ta, start, end, fallbackPoint)
+      if (!point) {
+        cb(null)
+        return
+      }
+      cb({
+        text: selected,
+        x: point.x,
+        y: point.y,
+        collapse: () => {
+          const current = textareaRef.current
+          if (!current) return
+          const endPos = current.selectionEnd ?? end
+          try {
+            current.setSelectionRange(endPos, endPos)
+          } catch {
+            // Ignore selection errors in unsupported environments.
+          }
+        }
+      })
+    },
+    []
+  )
 
   useEffect(() => {
     if (bodyRef.current) {
       bodyRef.current.scrollTop = 0
     }
   }, [editingEntryId])
+
+  useEffect(() => {
+    clearAskOffer()
+  }, [editingEntryId, value, focusSignal, clearAskOffer])
+
+  useEffect(() => {
+    const onDocumentMouseUp = (event: globalThis.MouseEvent): void => {
+      if (!draggingRef.current) return
+      draggingRef.current = false
+      const ta = textareaRef.current
+      if (!ta || ta.closest('[inert], [aria-hidden="true"]')) {
+        clearAskOffer()
+        return
+      }
+      const hasPointer =
+        Number.isFinite(event.clientX) &&
+        Number.isFinite(event.clientY) &&
+        (event.clientX !== 0 || event.clientY !== 0)
+      emitSelectionOffer(hasPointer ? { x: event.clientX, y: event.clientY } : null)
+    }
+    const onSelectionChange = (): void => {
+      if (draggingRef.current) return
+      const ta = textareaRef.current
+      if (!ta || document.activeElement !== ta) return
+      emitSelectionOffer(null)
+    }
+    const ta = textareaRef.current
+    const onNativeSelect = (): void => {
+      if (draggingRef.current) return
+      emitSelectionOffer(null)
+    }
+    document.addEventListener('mouseup', onDocumentMouseUp)
+    document.addEventListener('selectionchange', onSelectionChange)
+    ta?.addEventListener('select', onNativeSelect)
+    return () => {
+      document.removeEventListener('mouseup', onDocumentMouseUp)
+      document.removeEventListener('selectionchange', onSelectionChange)
+      ta?.removeEventListener('select', onNativeSelect)
+      draggingRef.current = false
+      clearAskOffer()
+    }
+  }, [emitSelectionOffer, clearAskOffer])
 
   useEffect(() => {
     if (focusSignal > 0 && textareaRef.current) {
@@ -153,15 +264,58 @@ export function JournalEditor({
         </div>
       </div>
 
-      <div ref={bodyRef} className="org-journal-editor-body" onMouseDown={handleBodyMouseDown}>
+      <div
+        ref={bodyRef}
+        className="org-journal-editor-body"
+        onMouseDown={handleBodyMouseDown}
+        onScroll={clearAskOffer}
+      >
         <textarea
           ref={textareaRef}
           className="org-journal-editor-textarea"
           aria-label={isEditing ? 'Edit journal entry' : 'New journal entry'}
           placeholder={isEditing ? 'Edit journal entry...' : 'Start writing...'}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            clearAskOffer()
+            onChange(event.target.value)
+          }}
+          onMouseDown={() => {
+            draggingRef.current = true
+            clearAskOffer()
+          }}
+          onMouseUp={(event) => {
+            draggingRef.current = false
+            const hasPointer =
+              Number.isFinite(event.clientX) &&
+              Number.isFinite(event.clientY) &&
+              (event.clientX !== 0 || event.clientY !== 0)
+            emitSelectionOffer(hasPointer ? { x: event.clientX, y: event.clientY } : null)
+          }}
+          onDoubleClick={(event) => {
+            draggingRef.current = false
+            const hasPointer =
+              Number.isFinite(event.clientX) &&
+              Number.isFinite(event.clientY) &&
+              (event.clientX !== 0 || event.clientY !== 0)
+            emitSelectionOffer(hasPointer ? { x: event.clientX, y: event.clientY } : null)
+          }}
+          onSelect={() => {
+            if (!draggingRef.current) {
+              emitSelectionOffer(null)
+            }
+          }}
           onKeyDown={handleKeyDown}
+          onKeyUp={() => {
+            if (!draggingRef.current) {
+              emitSelectionOffer(null)
+            }
+          }}
+          onScroll={clearAskOffer}
+          onBlur={() => {
+            draggingRef.current = false
+            clearAskOffer()
+          }}
         />
         <div className="org-journal-editor-spacer" aria-hidden="true" />
       </div>
