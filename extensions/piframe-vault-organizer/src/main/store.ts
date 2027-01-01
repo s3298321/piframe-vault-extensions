@@ -595,8 +595,13 @@ export class OrganizerStore {
   private recordLog(entries: readonly OrganizerLogEntry[]): void {
     if (entries.length === 0) return
     if (this.isSubtreeMarkedPrivate()) return
+    const filtered = entries.filter((entry) => {
+      const col = kindToCollection(entry.entityType)
+      return !this.isSubtreeMarkedPrivate(col)
+    })
+    if (filtered.length === 0) return
     try {
-      appendActivityLog(this.vaultPath, entries, this.organizerDir)
+      appendActivityLog(this.vaultPath, filtered, this.organizerDir)
     } catch {
       // Never fail a committed entity mutation if activity log append fails.
     }
@@ -613,8 +618,10 @@ export class OrganizerStore {
   ): { title: string; filePath: string } | null {
     const collection = kindToCollection(kind)
     if (this.isSubtreeMarkedPrivate(collection)) return null
-    const entry = this.findEntry(collection, id)
-    if (!entry || entry.parsed.encrypted) return null
+    if (!isValidEntityId(id)) return null
+    const matches = this.listEntries(collection).filter((entry) => entry.parsed.id === id)
+    if (matches.length === 0 || matches.some((entry) => entry.parsed.encrypted)) return null
+    const entry = matches[0]
     return {
       title: entry.parsed.title,
       filePath: `${this.organizerDir}/${collection}/${entry.filename}`

@@ -98,18 +98,20 @@ export function validateEntryName(name: string): string {
   if (trimmed.includes('/') || trimmed.includes('\\')) {
     throw new VaultPathError('EINVAL', `Entry name must not contain path separators: ${name}`)
   }
-  if (RESERVED_DIRS.has(trimmed)) {
+  if (RESERVED_DIRS.has(trimmed.toLowerCase())) {
     throw new VaultPathError('EACCES', `Reserved entry name: ${trimmed}`)
   }
   return trimmed
 }
 
 export function isInsidePiDir(relPath: string): boolean {
-  return relPath === PI_DIR || relPath.startsWith(`${PI_DIR}/`)
+  const lower = relPath.toLowerCase()
+  return lower === PI_DIR || lower.startsWith(`${PI_DIR}/`)
 }
 
 export function isInsidePiframeDir(relPath: string): boolean {
-  return relPath === PIFRAME_DIR || relPath.startsWith(`${PIFRAME_DIR}/`)
+  const lower = relPath.toLowerCase()
+  return lower === PIFRAME_DIR || lower.startsWith(`${PIFRAME_DIR}/`)
 }
 
 export function isInsideReservedDir(relPath: string): boolean {

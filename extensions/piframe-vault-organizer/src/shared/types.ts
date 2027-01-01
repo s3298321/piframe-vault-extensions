@@ -39,7 +39,8 @@ export function normalizeOrganizerDir(raw: unknown): string {
     throw new Error(`Organizer folder path must not traverse outside the vault: ${raw}`)
   }
   const first = segments[0]
-  if (first === '.pi' || first === '.piframe') {
+  const firstLower = first.toLowerCase()
+  if (firstLower === '.pi' || firstLower === '.piframe' || firstLower === '.git') {
     throw new Error(`Organizer folder cannot be inside reserved directory '${first}': ${raw}`)
   }
   return segments.join('/')

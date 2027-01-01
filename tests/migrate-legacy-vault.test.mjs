@@ -457,3 +457,26 @@ test('CLI supports --password-stdin, custom --organizer-dir, skip flags, and rej
     fs.rmSync(fixture2.vaultDir, { recursive: true, force: true })
   }
 })
+
+test('malformed legacy piframe-organizer.json fails during preflight before modifying disk (Finding #7)', () => {
+  const password = 'correct-horse-battery-staple'
+  const { vaultDir } = createLegacyFixtureVault(password)
+  try {
+    writeFileEnsureDir(
+      path.join(vaultDir, '.piframe', 'extension-settings', 'piframe-organizer.json'),
+      '{ broken json'
+    )
+    const before = listTree(vaultDir)
+
+    assert.throws(() => migrateLegacyVault(vaultDir, { password }), /invalid json|malformed/i)
+    assert.deepEqual(listTree(vaultDir), before)
+    assert.equal(fs.existsSync(path.join(vaultDir, '.piflock-vault')), true)
+    assert.equal(fs.existsSync(path.join(vaultDir, '.vlock-vault')), false)
+    assert.equal(
+      fs.existsSync(path.join(vaultDir, '.pi', 'piframe-extension-data', 'piframe-organizer')),
+      true
+    )
+  } finally {
+    fs.rmSync(vaultDir, { recursive: true, force: true })
+  }
+})

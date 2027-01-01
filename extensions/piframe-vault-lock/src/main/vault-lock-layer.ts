@@ -278,8 +278,16 @@ function stripEncSuffix(relOrName: string): string {
   return relOrName.slice(0, -ENC_SUFFIX.length)
 }
 
+function isFolderMarkerName(name: string): boolean {
+  return name.toLowerCase() === FOLDER_MARKER_FILE
+}
+
+function isVaultKeyName(name: string): boolean {
+  return name.toLowerCase() === VAULT_KEY_FILE
+}
+
 function assertNotReservedName(name: string): void {
-  if (name === VAULT_KEY_FILE || name === FOLDER_MARKER_FILE || name.endsWith(ENC_SUFFIX)) {
+  if (isVaultKeyName(name) || isFolderMarkerName(name) || name.toLowerCase().endsWith(ENC_SUFFIX)) {
     throw new VaultPathError('EACCES', `Reserved private-file name: ${name}`)
   }
 }
@@ -474,7 +482,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
 
   isMetadataPath(diskRelPath: string): boolean {
     const base = path.posix.basename(diskRelPath)
-    return base === VAULT_KEY_FILE || base === FOLDER_MARKER_FILE
+    return isVaultKeyName(base) || isFolderMarkerName(base)
   }
 
   toLogicalPath(diskRelPath: string): string | null {
@@ -1189,7 +1197,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
     const realRoot = realpathSync(vaultPath)
     const walk = (srcDir: string, destDir: string, encryptHere: boolean): void => {
       mkdirSync(destDir, { recursive: true })
-      const srcHasMarker = existsSync(path.join(srcDir, FOLDER_MARKER_FILE))
+      const srcHasMarker = this.dirHasPrivateMarker(srcDir)
       const shouldEncrypt = encryptHere || srcHasMarker
       if (shouldEncrypt) {
         atomicWriteBytes(path.join(destDir, FOLDER_MARKER_FILE), FOLDER_MARKER_CONTENT)
@@ -1197,8 +1205,8 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
       for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
         if (
           SKIP_DIRS.has(entry.name) ||
-          entry.name === VAULT_KEY_FILE ||
-          entry.name === FOLDER_MARKER_FILE ||
+          isVaultKeyName(entry.name) ||
+          isFolderMarkerName(entry.name) ||
           entry.name.endsWith(TEMP_FILE_SUFFIX)
         ) {
           continue
@@ -1463,7 +1471,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
         return false
       }
       for (const entry of entries) {
-        if (entry.name === FOLDER_MARKER_FILE || isEncryptedFilename(entry.name)) {
+        if (isFolderMarkerName(entry.name) || isEncryptedFilename(entry.name)) {
           return true
         }
         const childAbs = path.join(dirAbs, entry.name)
@@ -1609,8 +1617,8 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
       for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
         if (
           SKIP_DIRS.has(entry.name) ||
-          entry.name === VAULT_KEY_FILE ||
-          entry.name === FOLDER_MARKER_FILE ||
+          isVaultKeyName(entry.name) ||
+          isFolderMarkerName(entry.name) ||
           entry.name.endsWith(TEMP_FILE_SUFFIX)
         ) {
           continue
@@ -1644,9 +1652,9 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
       const baseName = path.basename(srcAbs)
       if (
         SKIP_DIRS.has(baseName) ||
-        baseName === VAULT_KEY_FILE ||
-        baseName === FOLDER_MARKER_FILE ||
-        baseName.endsWith(ENC_SUFFIX)
+        isVaultKeyName(baseName) ||
+        isFolderMarkerName(baseName) ||
+        baseName.toLowerCase().endsWith(ENC_SUFFIX)
       ) {
         continue
       }
@@ -1878,8 +1886,8 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
       for (const entry of entries) {
         if (
           SKIP_DIRS.has(entry.name) ||
-          entry.name === VAULT_KEY_FILE ||
-          entry.name === FOLDER_MARKER_FILE ||
+          isVaultKeyName(entry.name) ||
+          isFolderMarkerName(entry.name) ||
           entry.name.endsWith(TEMP_FILE_SUFFIX)
         ) {
           continue
@@ -1962,6 +1970,7 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
     const stillReferenced = this.collectEmbedsReferencedByPrivateMarkdown(vaultPath, vmk)
     for (const assetRel of candidates) {
       if (stillReferenced.has(assetRel)) continue
+      if (this.findPrivateAncestorFolder(vaultPath, assetRel) !== null) continue
       try {
         this.decryptSingleFile(vaultPath, assetRel)
       } catch {
@@ -2003,8 +2012,8 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
       for (const entry of entries) {
         if (
           SKIP_DIRS.has(entry.name) ||
-          entry.name === VAULT_KEY_FILE ||
-          entry.name === FOLDER_MARKER_FILE ||
+          isVaultKeyName(entry.name) ||
+          isFolderMarkerName(entry.name) ||
           entry.name.endsWith(TEMP_FILE_SUFFIX)
         ) {
           continue
@@ -2061,16 +2070,19 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
 
     const embeddedAssets = new Set<string>()
     const walk = (dirAbs: string, dirRel: string): void => {
-      const markerAbs = path.join(dirAbs, FOLDER_MARKER_FILE)
-      if (existsSync(markerAbs)) {
-        unlinkSync(markerAbs)
-      }
       const entries = readdirSync(dirAbs, { withFileTypes: true })
       for (const entry of entries) {
+        if (isFolderMarkerName(entry.name)) {
+          try {
+            unlinkSync(path.join(dirAbs, entry.name))
+          } catch {
+            // Ignore already removed marker.
+          }
+          continue
+        }
         if (
           SKIP_DIRS.has(entry.name) ||
-          entry.name === VAULT_KEY_FILE ||
-          entry.name === FOLDER_MARKER_FILE ||
+          isVaultKeyName(entry.name) ||
           entry.name.endsWith(TEMP_FILE_SUFFIX)
         ) {
           continue
@@ -2132,10 +2144,11 @@ export class VaultLockLayer implements VaultFileLayerRegistration {
         if (isSymlinkEscapingVault(realRoot, childAbs)) continue
         let stat
         try {
-          stat = statSync(childAbs)
+          stat = lstatSync(childAbs)
         } catch {
           continue
         }
+        if (stat.isSymbolicLink()) continue
         if (stat.isDirectory()) {
           walk(childAbs)
         } else if (stat.isFile() && isEncryptedFilename(entry.name)) {

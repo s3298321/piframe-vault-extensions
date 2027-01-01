@@ -543,6 +543,29 @@ export function migrateLegacyVault(vaultDir, options = {}) {
     }
   }
 
+  let preflightSettingsPayload = null
+  if (foundLegacySettings && !newSettingsExists) {
+    assertNoSymlinkEscape(canonicalVault, LEGACY_SETTINGS_REL)
+    assertNoSymlinkEscape(canonicalVault, NEW_SETTINGS_REL)
+    let parsed
+    try {
+      parsed = JSON.parse(fs.readFileSync(legacySettingsAbs, 'utf8'))
+    } catch (err) {
+      throw new Error(
+        `Refusing to migrate: malformed legacy settings JSON at "${LEGACY_SETTINGS_REL}": ${err.message}`
+      )
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(
+        `Refusing to migrate: malformed legacy settings JSON at "${LEGACY_SETTINGS_REL}" (expected JSON object).`
+      )
+    }
+    preflightSettingsPayload = { ...parsed }
+    if (organizerDir !== DEFAULT_ORGANIZER_DIR) {
+      preflightSettingsPayload.organizerDir = organizerDir
+    }
+  }
+
   const report = {
     vaultDir: canonicalVault,
     dryRun,
@@ -681,10 +704,36 @@ export function migrateLegacyVault(vaultDir, options = {}) {
 
     // Phase 2: Organizer data migration (.pi/piframe-extension-data/piframe-organizer -> <organizerDir>)
     if (foundLegacyOrganizerDir && targetOrgAbs) {
+      const targetExisted = Boolean(lstatSafe(targetOrgAbs))
       fs.mkdirSync(targetOrgAbs, { recursive: true })
       const entries = fs.readdirSync(legacyOrgAbs)
-      for (const name of entries) {
-        moveEntrySafe(path.join(legacyOrgAbs, name), path.join(targetOrgAbs, name))
+      const movedEntries = []
+      try {
+        for (const name of entries) {
+          const src = path.join(legacyOrgAbs, name)
+          const dst = path.join(targetOrgAbs, name)
+          moveEntrySafe(src, dst)
+          movedEntries.push([src, dst])
+        }
+      } catch (err) {
+        for (let i = movedEntries.length - 1; i >= 0; i--) {
+          const [src, dst] = movedEntries[i]
+          try {
+            moveEntrySafe(dst, src)
+          } catch {
+            // best effort rollback
+          }
+        }
+        if (!targetExisted) {
+          try {
+            if (fs.readdirSync(targetOrgAbs).length === 0) {
+              fs.rmdirSync(targetOrgAbs)
+            }
+          } catch {
+            // ignore cleanup failure
+          }
+        }
+        throw err
       }
       // Remove now-empty legacy organizer directory (and empty piframe-extension-data parent; never .pi)
       fs.rmdirSync(legacyOrgAbs)
@@ -695,20 +744,13 @@ export function migrateLegacyVault(vaultDir, options = {}) {
       report.organizer.migrated = true
     }
 
-    // Phase 2b: Copy extension settings (if present and destination absent)
-    if (foundLegacySettings && !newSettingsExists) {
-      const parsed = JSON.parse(fs.readFileSync(legacySettingsAbs, 'utf8'))
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        const nextSettings = { ...parsed }
-        if (organizerDir !== DEFAULT_ORGANIZER_DIR) {
-          nextSettings.organizerDir = organizerDir
-        }
-        atomicWriteBytes(
-          newSettingsAbs,
-          Buffer.from(JSON.stringify(nextSettings, null, 2) + '\n', 'utf8')
-        )
-        report.settings.copied = true
-      }
+    // Phase 2b: Copy preflight-validated extension settings (if present and destination absent)
+    if (preflightSettingsPayload) {
+      atomicWriteBytes(
+        newSettingsAbs,
+        Buffer.from(JSON.stringify(preflightSettingsPayload, null, 2) + '\n', 'utf8')
+      )
+      report.settings.copied = true
     }
 
     return report

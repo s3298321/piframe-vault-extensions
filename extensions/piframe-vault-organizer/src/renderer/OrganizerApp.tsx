@@ -190,6 +190,7 @@ export function OrganizerApp({ ctx }: OrganizerAppProps): JSX.Element {
   const [notice, setNotice] = useState<{ tone: 'info' | 'warn' | 'err'; text: string } | null>(
     null
   )
+  const [lastSelfUpdatedAt, setLastSelfUpdatedAt] = useState<string | null>(null)
   const [createModal, setCreateModal] = useState<CreateModalState | null>(null)
   const [createTitle, setCreateTitle] = useState('')
   const [createParentId, setCreateParentId] = useState('')
@@ -922,8 +923,29 @@ export function OrganizerApp({ ctx }: OrganizerAppProps): JSX.Element {
 
   const runMutation = async (fn: () => Promise<unknown>): Promise<boolean> => {
     try {
-      await fn()
+      const result = await fn()
+      if (
+        result &&
+        typeof result === 'object' &&
+        'updatedAt' in result &&
+        typeof (result as { updatedAt?: unknown }).updatedAt === 'string'
+      ) {
+        setLastSelfUpdatedAt((result as { updatedAt: string }).updatedAt)
+      }
       await refreshSnapshot()
+      const active = activeItemRef.current
+      if (active) {
+        const snap = snapshotRef.current
+        const current =
+          active.kind === 'purpose'
+            ? snap.purposes.find((p) => p.id === active.id)
+            : active.kind === 'goal'
+              ? snap.goals.find((g) => g.id === active.id)
+              : snap.tacticals.find((t) => t.id === active.id)
+        if (current?.updatedAt) {
+          setLastSelfUpdatedAt(current.updatedAt)
+        }
+      }
       return true
     } catch (err) {
       setNotice({
@@ -1167,6 +1189,7 @@ export function OrganizerApp({ ctx }: OrganizerAppProps): JSX.Element {
           tacticals={snapshot.tacticals}
           lockedNameById={snapshot.lockedNameById}
           privacyStatus={privacyStatus}
+          lastSelfUpdatedAt={lastSelfUpdatedAt}
           notice={createModal ? null : notice}
           onDismissNotice={() => setNotice(null)}
           onClose={() => setActiveItem(null)}

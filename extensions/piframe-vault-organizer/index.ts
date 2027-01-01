@@ -39,6 +39,7 @@ declare global {
 }
 
 const LOCKED_SUFFIX = '.json.vlock'
+const FOLDER_MARKER_FILE = '.vlock-private'
 
 function kindToCollection(kind: OrganizerEntityKind): OrganizerCollection {
   if (kind === 'purpose') return 'purposes'
@@ -56,6 +57,30 @@ function getEffectiveOrganizerDir(): string {
   }
 }
 
+function dirHasPrivateMarker(dirAbs: string): boolean {
+  try {
+    return readdirSync(dirAbs).some((name) => name.toLowerCase() === FOLDER_MARKER_FILE)
+  } catch {
+    return false
+  }
+}
+
+function isCollectionSubtreePrivate(
+  vaultPath: string,
+  organizerDir: string,
+  collection: OrganizerCollection
+): boolean {
+  if (dirHasPrivateMarker(vaultPath)) return true
+  let cursor = vaultPath
+  for (const seg of organizerDir.split('/')) {
+    cursor = path.join(cursor, seg)
+    if (!existsSync(cursor)) return false
+    if (dirHasPrivateMarker(cursor)) return true
+  }
+  const colDir = path.join(cursor, collection)
+  return existsSync(colDir) && dirHasPrivateMarker(colDir)
+}
+
 function isEntityLockedOnDisk(
   vaultPath: string | null | undefined,
   kind: OrganizerEntityKind,
@@ -63,11 +88,15 @@ function isEntityLockedOnDisk(
 ): boolean {
   if (!vaultPath || !id) return false
   const organizerDir = getEffectiveOrganizerDir()
-  const colDir = path.resolve(vaultPath, ...organizerDir.split('/'), kindToCollection(kind))
+  const collection = kindToCollection(kind)
+  if (isCollectionSubtreePrivate(vaultPath, organizerDir, collection)) {
+    return true
+  }
+  const colDir = path.resolve(vaultPath, ...organizerDir.split('/'), collection)
   if (!existsSync(colDir)) return false
   try {
     for (const name of readdirSync(colDir)) {
-      if (!name.endsWith(LOCKED_SUFFIX)) continue
+      if (!name.toLowerCase().endsWith(LOCKED_SUFFIX)) continue
       const stem = name.slice(0, -LOCKED_SUFFIX.length)
       const sep = stem.lastIndexOf('--')
       if (sep > 0 && stem.slice(sep + 2) === id) {

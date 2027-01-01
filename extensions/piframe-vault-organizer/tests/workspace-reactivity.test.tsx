@@ -38,7 +38,7 @@ function createHarness(initialSnapshot: OrganizerSnapshot) {
   let holdNextSnapshot: ((snap: OrganizerSnapshot) => void) | null = null
   let privacyDelayResolver: ((status: { available: boolean; initialized: boolean; locked: boolean }) => void) | null = null
 
-  const rpcCall = vi.fn(async (method: string) => {
+  const rpcCall = vi.fn(async (method: string, _params?: unknown) => {
     if (method === 'organizer.getOrganizerDir') return 'organizer'
     if (method === 'organizer.getPrivacyStatus') {
       if (privacyDelayResolver) {
@@ -309,5 +309,92 @@ describe('OrganizerApp live watching, unsaved modal safety, and out-of-order RPC
     })
 
     expect(container.textContent).toContain('Fresh After Out-Of-Order RPC')
+  })
+
+  it('protects unsaved Title and existing journal drafts, avoids self-save false positives, and forwards expectedUpdatedAt (Finding #6)', async () => {
+    vi.useFakeTimers()
+    const initialTactical = makeTactical({
+      journal: [
+        {
+          id: 'j_1',
+          timestamp: '2027-01-01T08:00:00.000Z',
+          updatedAt: '2027-01-01T08:00:00.000Z',
+          text: 'Original journal note'
+        }
+      ]
+    })
+    const harness = createHarness({
+      purposes: [],
+      goals: [],
+      tacticals: [initialTactical],
+      lockedPrivateCount: 0,
+      lockedNameById: { purposes: {}, goals: {} }
+    })
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+
+    await act(async () => {
+      root!.render(<OrganizerApp ctx={harness.ctx} />)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    // Open detail modal
+    await act(async () => {
+      container!.querySelector<HTMLElement>('[data-tactical-id="tac_1"]')!.click()
+      await Promise.resolve()
+    })
+
+    // 1. Start editing Title -> external disk edit triggers banner & preserves draft
+    const titleBtn = container.querySelector<HTMLElement>('[aria-label="Title"]')!
+    await act(async () => {
+      titleBtn.click()
+      await Promise.resolve()
+    })
+    const titleInput = container.querySelector<HTMLInputElement>('input[aria-label="Title"]')!
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      setter.call(titleInput, 'Unsaved Title Draft')
+      titleInput.dispatchEvent(new Event('input', { bubbles: true }))
+      titleInput.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+
+    harness.setSnapshot({
+      purposes: [],
+      goals: [],
+      tacticals: [
+        makeTactical({
+          ...initialTactical,
+          title: 'Agent Renamed Title',
+          updatedAt: '2027-01-01T12:00:00.000Z'
+        })
+      ],
+      lockedPrivateCount: 0,
+      lockedNameById: { purposes: {}, goals: {} }
+    })
+    await act(async () => {
+      harness.emitWatch({ type: 'file-changed', path: 'organizer/tacticals/Agent Renamed Title--tac_1.json' })
+      vi.advanceTimersByTime(250)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="Title"]')!.value).toBe(
+      'Unsaved Title Draft'
+    )
+    expect(container.textContent).toMatch(/updated externally/i)
+
+    // Save Title draft -> verify updateTactical forwards expectedUpdatedAt (base updatedAt when edit began)
+    await act(async () => {
+      titleInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    const updateCalls = harness.rpcCall.mock.calls.filter(([m]) => m === 'organizer.updateTactical')
+    expect(updateCalls.length).toBeGreaterThan(0)
+    const lastParams = updateCalls[updateCalls.length - 1][1] as { expectedUpdatedAt?: string }
+    expect(lastParams.expectedUpdatedAt).toBe('2027-01-01T08:00:00.000Z')
   })
 })

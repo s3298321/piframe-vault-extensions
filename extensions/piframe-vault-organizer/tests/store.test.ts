@@ -148,5 +148,42 @@ describe('OrganizerStore (vault-organizer spec + .vlock privacy)', () => {
     expect(t2.private).toBe(true)
     expect(existsSync(path.join(vaultDir, `organizer/tacticals/Locked By Collection--${t2.id}.json.vlock`))).toBe(true)
     await expect(store.setEntityPrivate('tactical', t2.id, false)).rejects.toThrow(/private/i)
+
+    // Finding #4: case-insensitive reserved dirs + .git rejected
+    expect(() => normalizeOrganizerDir('.PI/foo')).toThrow(/reserved/i)
+    expect(() => normalizeOrganizerDir('.PiFrame/foo')).toThrow(/reserved/i)
+    expect(() => normalizeOrganizerDir('.git/foo')).toThrow(/reserved/i)
+
+    // Finding #5: deleting a stray plaintext .json inside organizer/tacticals/.vlock-private must NOT log to activity.jsonl
+    const strayId = 'tac_stray1'
+    writeFileSync(
+      path.join(vaultDir, `organizer/tacticals/Stray Secret--${strayId}.json`),
+      JSON.stringify({
+        id: strayId,
+        strategicGoalId: null,
+        title: 'Stray Secret',
+        objective: '',
+        result: '',
+        targetDate: null,
+        state: 'requires_action',
+        status: 'active',
+        associations: [],
+        actions: [],
+        journal: [],
+        createdAt: '2027-01-01T00:00:00.000Z',
+        updatedAt: '2027-01-01T00:00:00.000Z'
+      }),
+      'utf8'
+    )
+    await store.deleteTactical(strayId)
+    expect(readFileSync(path.join(vaultDir, 'organizer/activity.jsonl'), 'utf8')).not.toContain('Stray Secret')
+
+    // Finding #5: resolvePublicEntityLocation returns null if duplicate .json and .json.vlock coexist
+    const dupId = 'tac_dup1'
+    const goalsDir = path.join(vaultDir, 'organizer/goals')
+    mkdirSync(goalsDir, { recursive: true })
+    writeFileSync(path.join(goalsDir, `Dup Goal--${dupId}.json`), '{}', 'utf8')
+    writeFileSync(path.join(goalsDir, `Dup Goal--${dupId}.json.vlock`), 'VLOCK', 'utf8')
+    expect(store.resolvePublicEntityLocation('goal', dupId)).toBeNull()
   })
 })

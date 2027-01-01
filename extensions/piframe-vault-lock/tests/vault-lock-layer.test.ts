@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import vaultLockPiExtension from '../index'
 import { type ScryptParams } from '../src/main/crypto'
 import { activate, SERVICE_VAULT_PRIVACY } from '../src/main/index'
+import { validateEntryName } from '../src/main/paths'
 import {
   ACTION_MAKE_FOLDER_PRIVATE,
   ACTION_MAKE_FOLDER_PUBLIC,
@@ -238,5 +239,85 @@ describe('VaultLockLayer (.vlock v1)', () => {
     const marker = JSON.parse(readFileSync(path.join(vaultDir, 'diary', FOLDER_MARKER_FILE), 'utf8'))
     expect(marker).toEqual({ format: 'vlock-folder', version: 1 })
     expect(existsSync(path.join(vaultDir, 'diary/day1.md.vlock'))).toBe(true)
+  })
+
+  it('does not decrypt embedded assets stored inside a .vlock-private subtree when making a public note non-private (Finding #1)', async () => {
+    layer.setupPassword(vaultDir, 'pw-1234')
+    mkdirSync(path.join(vaultDir, 'journal'), { recursive: true })
+    mkdirSync(path.join(vaultDir, 'notes'), { recursive: true })
+    writeFileSync(path.join(vaultDir, 'journal/scan.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    expect(await layer.runContextAction(vaultDir, ACTION_MAKE_FOLDER_PRIVATE, 'journal')).toEqual({
+      status: 'ok'
+    })
+    writeFileSync(path.join(vaultDir, 'notes/ref.md'), 'See ![scan](../journal/scan.png)\n', 'utf8')
+    expect(await layer.runContextAction(vaultDir, ACTION_MAKE_PRIVATE, 'notes/ref.md')).toEqual({
+      status: 'ok'
+    })
+    expect(await layer.runContextAction(vaultDir, ACTION_MAKE_PUBLIC, 'notes/ref.md')).toEqual({
+      status: 'ok'
+    })
+
+    // journal/scan.png MUST stay encrypted inside journal/.vlock-private
+    expect(existsSync(path.join(vaultDir, 'journal/scan.png.vlock'))).toBe(true)
+    expect(existsSync(path.join(vaultDir, 'journal/scan.png'))).toBe(false)
+  })
+
+  it('handles uppercase .VLOCK-PRIVATE marker consistently across copy and unprotect (Finding #2)', async () => {
+    layer.setupPassword(vaultDir, 'pw-1234')
+    mkdirSync(path.join(vaultDir, 'secret'), { recursive: true })
+    mkdirSync(path.join(vaultDir, 'dest'), { recursive: true })
+    writeFileSync(path.join(vaultDir, 'secret/a.md'), 'hidden', 'utf8')
+    expect(await layer.runContextAction(vaultDir, ACTION_MAKE_PRIVATE, 'secret/a.md')).toEqual({
+      status: 'ok'
+    })
+    writeFileSync(
+      path.join(vaultDir, 'secret/.VLOCK-PRIVATE'),
+      JSON.stringify({ format: 'vlock-folder', version: 1 }),
+      'utf8'
+    )
+
+    // Copying a folder with uppercase .VLOCK-PRIVATE must NOT treat .VLOCK-PRIVATE as a regular file or drop folder privacy
+    const copied = layer.copy(vaultDir, 'secret', 'dest')
+    expect(copied).not.toBeNull()
+    expect(existsSync(path.join(vaultDir, 'dest/secret/.VLOCK-PRIVATE.vlock'))).toBe(false)
+    expect(
+      readdirSync(path.join(vaultDir, 'dest/secret')).some(
+        (n) => n.toLowerCase() === '.vlock-private'
+      )
+    ).toBe(true)
+
+    expect(await layer.runContextAction(vaultDir, ACTION_MAKE_FOLDER_PUBLIC, 'secret')).toEqual({
+      status: 'ok'
+    })
+    expect(existsSync(path.join(vaultDir, 'secret/a.md'))).toBe(true)
+    expect(existsSync(path.join(vaultDir, 'secret/a.md.vlock'))).toBe(false)
+    const remainingNames = readdirSync(path.join(vaultDir, 'secret')).map((n) => n.toLowerCase())
+    expect(remainingNames).not.toContain('.vlock-private')
+  })
+
+  it('does not follow internal directory symlink cycles in getStatus / countEncryptedFiles (Finding #3)', async () => {
+    layer.setupPassword(vaultDir, 'pw-1234')
+    writeFileSync(path.join(vaultDir, 'one.md'), 'secret', 'utf8')
+    expect(await layer.runContextAction(vaultDir, ACTION_MAKE_PRIVATE, 'one.md')).toEqual({
+      status: 'ok'
+    })
+    mkdirSync(path.join(vaultDir, 'notes'), { recursive: true })
+    symlinkSync(vaultDir, path.join(vaultDir, 'notes/loop-to-root'))
+
+    const status = layer.getStatus(vaultDir)
+    expect(status.initialized).toBe(true)
+    expect(status.protectedFileCount).toBe(1)
+  })
+
+  it('rejects reserved .PI and .PiFrame paths case-insensitively (Finding #4)', () => {
+    layer.setupPassword(vaultDir, 'pw-1234')
+    expect(() => validateEntryName('.PI')).toThrow(/reserved/i)
+    expect(() => validateEntryName('.PiFrame')).toThrow(/reserved/i)
+    expect(() => layer.makeVaultFilePrivate(vaultDir, '.PI/secret.json')).toThrow(
+      /\.pi|\.piframe|reserved/i
+    )
+    expect(() => layer.writeVaultPrivateText(vaultDir, '.PiFrame/settings.json', '{}')).toThrow(
+      /\.pi|\.piframe|reserved/i
+    )
   })
 })

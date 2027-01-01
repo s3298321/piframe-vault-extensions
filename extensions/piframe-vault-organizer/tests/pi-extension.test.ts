@@ -131,6 +131,22 @@ describe('piframe-vault-organizer Pi extension (4 pure UI tools only)', () => {
       )
       expect(ok.isError).not.toBe(true)
       expect(dispatched).toHaveLength(1)
+
+      // Finding #5: organizer_open_item must refuse even a stray plaintext .json inside a .vlock-private folder
+      writeFileSync(
+        path.join(vaultDir, 'organizer/tacticals/.vlock-private'),
+        JSON.stringify({ format: 'vlock-folder', version: 1 }),
+        'utf8'
+      )
+      const refusedSubtree = await openTool.execute(
+        'call-subtree',
+        { entityType: 'tactical', id: 'tac_pub' },
+        undefined,
+        undefined,
+        { cwd: vaultDir }
+      )
+      expect(refusedSubtree.isError).toBe(true)
+      expect(dispatched).toHaveLength(1)
     } finally {
       rmSync(vaultDir, { recursive: true, force: true })
     }

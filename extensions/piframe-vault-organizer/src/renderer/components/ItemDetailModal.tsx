@@ -49,6 +49,7 @@ export interface ItemDetailModalProps {
   tacticals: OrganizerTactical[]
   lockedNameById: OrganizerLockedNames
   privacyStatus: OrganizerPrivacyStatus
+  lastSelfUpdatedAt?: string | null
   notice?: { tone: 'info' | 'warn' | 'err'; text: string } | null
   onDismissNotice?: () => void
   onClose: () => void
@@ -91,6 +92,7 @@ export function ItemDetailModal({
   tacticals,
   lockedNameById,
   privacyStatus,
+  lastSelfUpdatedAt,
   notice,
   onDismissNotice,
   onClose,
@@ -126,7 +128,9 @@ export function ItemDetailModal({
   const backdropRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const editingFieldsRef = useRef(new Set<string>())
+  const fieldEditBaseUpdatedAtRef = useRef(new Map<string, string>())
   const lastSeenUpdatedAtRef = useRef<string | null>(null)
+  const currentUpdatedAtRef = useRef<string | null>(null)
 
   const { isClosing, animateClose } = usePopupOriginMotion({
     hostRef,
@@ -176,15 +180,21 @@ export function ItemDetailModal({
   const handleFieldEditingChange = useCallback((field: string, isEditing: boolean): void => {
     if (isEditing) {
       editingFieldsRef.current.add(field)
+      if (!fieldEditBaseUpdatedAtRef.current.has(field) && currentUpdatedAtRef.current) {
+        fieldEditBaseUpdatedAtRef.current.set(field, currentUpdatedAtRef.current)
+      }
     } else {
       editingFieldsRef.current.delete(field)
+      fieldEditBaseUpdatedAtRef.current.delete(field)
     }
   }, [])
 
   useEffect(() => {
     const hasUnsavedNewJournal = journalEditingId === null && journalNewDraft.trim().length > 0
-    handleFieldEditingChange('journal', hasUnsavedNewJournal)
-  }, [journalEditingId, journalNewDraft, handleFieldEditingChange])
+    const hasUnsavedExistingJournal =
+      journalEditingId !== null && journalEditDraft.trim() !== journalLastSavedRef.current
+    handleFieldEditingChange('journal', hasUnsavedNewJournal || hasUnsavedExistingJournal)
+  }, [journalEditingId, journalNewDraft, journalEditDraft, handleFieldEditingChange])
 
   const requestClose = useCallback((): void => {
     if (isClosing) return
@@ -222,6 +232,7 @@ export function ItemDetailModal({
     setExternalChangeNotice(false)
     lastSeenUpdatedAtRef.current = null
     editingFieldsRef.current.clear()
+    fieldEditBaseUpdatedAtRef.current.clear()
   }, [activeItem.kind, activeItem.id, clearAutosaveTimer])
 
   useEffect(() => {
@@ -259,16 +270,21 @@ export function ItemDetailModal({
 
   const currentItem = purpose ?? goal ?? tactical
   const currentUpdatedAt = currentItem?.updatedAt ?? null
+  currentUpdatedAtRef.current = currentUpdatedAt
 
   useEffect(() => {
     if (!currentUpdatedAt) return
-    if (lastSeenUpdatedAtRef.current !== null && lastSeenUpdatedAtRef.current !== currentUpdatedAt) {
+    if (
+      lastSeenUpdatedAtRef.current !== null &&
+      lastSeenUpdatedAtRef.current !== currentUpdatedAt &&
+      currentUpdatedAt !== lastSelfUpdatedAt
+    ) {
       if (editingFieldsRef.current.size > 0) {
         setExternalChangeNotice(true)
       }
     }
     lastSeenUpdatedAtRef.current = currentUpdatedAt
-  }, [currentUpdatedAt])
+  }, [currentUpdatedAt, lastSelfUpdatedAt])
 
   if (!currentItem) return null
 
@@ -470,10 +486,13 @@ export function ItemDetailModal({
                 singleLine
                 className="org-detail-title-text"
                 inputClassName="org-detail-title-input"
+                onEditingChange={(editing) => handleFieldEditingChange('title', editing)}
                 onSave={(next) => {
-                  if (purpose) return onUpdatePurpose(purpose.id, { title: next })
-                  if (goal) return onUpdateGoal(goal.id, { title: next })
-                  if (tactical) return onUpdateTactical(tactical.id, { title: next })
+                  const expectedUpdatedAt =
+                    fieldEditBaseUpdatedAtRef.current.get('title') ?? currentItem.updatedAt
+                  if (purpose) return onUpdatePurpose(purpose.id, { title: next, expectedUpdatedAt })
+                  if (goal) return onUpdateGoal(goal.id, { title: next, expectedUpdatedAt })
+                  if (tactical) return onUpdateTactical(tactical.id, { title: next, expectedUpdatedAt })
                 }}
               />
             </div>
@@ -644,7 +663,13 @@ export function ItemDetailModal({
                   ariaLabel="Definition"
                   rows={4}
                   onEditingChange={(editing) => handleFieldEditingChange('definition', editing)}
-                  onSave={(next) => onUpdatePurpose(purpose.id, { definition: next })}
+                  onSave={(next) =>
+                    onUpdatePurpose(purpose.id, {
+                      definition: next,
+                      expectedUpdatedAt:
+                        fieldEditBaseUpdatedAtRef.current.get('definition') ?? purpose.updatedAt
+                    })
+                  }
                 />
               </section>
             )}
@@ -660,7 +685,13 @@ export function ItemDetailModal({
                     ariaLabel="Definition"
                     rows={4}
                     onEditingChange={(editing) => handleFieldEditingChange('definition', editing)}
-                    onSave={(next) => onUpdateGoal(goal.id, { definition: next })}
+                    onSave={(next) =>
+                      onUpdateGoal(goal.id, {
+                        definition: next,
+                        expectedUpdatedAt:
+                          fieldEditBaseUpdatedAtRef.current.get('definition') ?? goal.updatedAt
+                      })
+                    }
                   />
                 </section>
 
@@ -673,7 +704,13 @@ export function ItemDetailModal({
                     ariaLabel="Result"
                     rows={3}
                     onEditingChange={(editing) => handleFieldEditingChange('result', editing)}
-                    onSave={(next) => onUpdateGoal(goal.id, { result: next })}
+                    onSave={(next) =>
+                      onUpdateGoal(goal.id, {
+                        result: next,
+                        expectedUpdatedAt:
+                          fieldEditBaseUpdatedAtRef.current.get('result') ?? goal.updatedAt
+                      })
+                    }
                   />
                 </section>
               </>
@@ -690,7 +727,13 @@ export function ItemDetailModal({
                     ariaLabel="Objective"
                     rows={3}
                     onEditingChange={(editing) => handleFieldEditingChange('objective', editing)}
-                    onSave={(next) => onUpdateTactical(tactical.id, { objective: next })}
+                    onSave={(next) =>
+                      onUpdateTactical(tactical.id, {
+                        objective: next,
+                        expectedUpdatedAt:
+                          fieldEditBaseUpdatedAtRef.current.get('objective') ?? tactical.updatedAt
+                      })
+                    }
                   />
                 </section>
 
@@ -703,7 +746,13 @@ export function ItemDetailModal({
                     ariaLabel="Result"
                     rows={3}
                     onEditingChange={(editing) => handleFieldEditingChange('result', editing)}
-                    onSave={(next) => onUpdateTactical(tactical.id, { result: next })}
+                    onSave={(next) =>
+                      onUpdateTactical(tactical.id, {
+                        result: next,
+                        expectedUpdatedAt:
+                          fieldEditBaseUpdatedAtRef.current.get('result') ?? tactical.updatedAt
+                      })
+                    }
                   />
                 </section>
 
