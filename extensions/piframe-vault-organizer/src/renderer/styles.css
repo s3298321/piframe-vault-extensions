@@ -874,6 +874,10 @@
   pointer-events: none;
 }
 
+.org-ask-about {
+  z-index: 50;
+}
+
 .org-detail-dialog,
 .org-create-dialog {
   transform-origin: center center;

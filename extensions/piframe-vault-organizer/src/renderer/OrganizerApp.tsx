@@ -1208,6 +1208,7 @@ export function OrganizerApp({ ctx }: OrganizerAppProps): JSX.Element {
           listAssociationRepertoire={handleListAssociationRepertoire}
           onAssociationSourcesChanged={handleSubscribeSourcesChanged}
           onOpenAssociation={handleOpenAssociation}
+          onAskAbout={ctx.chat.askAbout}
         />
       )}
 

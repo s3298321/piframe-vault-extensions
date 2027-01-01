@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type JSX, type RefObject } from 'react'
 import {
+  AskAboutPill,
   Banner,
   ConfirmDialog,
   DatePicker,
@@ -15,6 +16,7 @@ import type {
   AddTacticalActionInput,
   AssociationRepertoireItem,
   AssociationSourceDescriptor,
+  ChatQuote,
   JournalEntry,
   OrganizerActiveItem,
   OrganizerEntityStatus,
@@ -33,8 +35,13 @@ import type {
 import { ActionsSection } from './ActionsSection'
 import { AssociationPicker } from './AssociationPicker'
 import { InlinePlainText } from './InlinePlainText'
-import { JournalEditor, JournalHistory } from './JournalTimeline'
+import {
+  JournalEditor,
+  JournalHistory,
+  type JournalAskSelectionOffer
+} from './JournalTimeline'
 import { KANBAN_COLUMNS } from './KanbanBoard'
+import { buildJournalAskQuote, clampAskPillPosition } from '../journal-ask-about'
 import { usePopupOriginMotion, type PopupOrigin } from '../popup-motion'
 
 export interface ItemDetailModalProps {
@@ -78,6 +85,7 @@ export interface ItemDetailModalProps {
   listAssociationRepertoire: (source: string) => Promise<AssociationRepertoireItem[]>
   onAssociationSourcesChanged?: (handler: () => void) => () => void
   onOpenAssociation: (assoc: TacticalAssociation) => void
+  onAskAbout?: (quote: ChatQuote) => void
 }
 
 export function ItemDetailModal({
@@ -112,7 +120,8 @@ export function ItemDetailModal({
   listAssociationSources,
   listAssociationRepertoire,
   onAssociationSourcesChanged,
-  onOpenAssociation
+  onOpenAssociation,
+  onAskAbout
 }: ItemDetailModalProps): JSX.Element | null {
   const [confirmState, setConfirmState] = useState<{
     request: ConfirmRequest
@@ -124,6 +133,7 @@ export function ItemDetailModal({
   const [journalNewDraft, setJournalNewDraft] = useState('')
   const [journalSaving, setJournalSaving] = useState(false)
   const [journalFocusSignal, setJournalFocusSignal] = useState(0)
+  const [journalAskOffer, setJournalAskOffer] = useState<JournalAskSelectionOffer | null>(null)
   const [externalChangeNotice, setExternalChangeNotice] = useState(false)
   const backdropRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -229,11 +239,18 @@ export function ItemDetailModal({
     setJournalEditDraft('')
     setJournalNewDraft('')
     setJournalSaving(false)
+    setJournalAskOffer(null)
     setExternalChangeNotice(false)
     lastSeenUpdatedAtRef.current = null
     editingFieldsRef.current.clear()
     fieldEditBaseUpdatedAtRef.current.clear()
   }, [activeItem.kind, activeItem.id, clearAutosaveTimer])
+
+  useEffect(() => {
+    if (isClosing || confirmState !== null) {
+      setJournalAskOffer(null)
+    }
+  }, [isClosing, confirmState])
 
   useEffect(() => {
     return () => {
@@ -791,6 +808,7 @@ export function ItemDetailModal({
               focusSignal={journalFocusSignal}
               onChange={handleJournalEditorChange}
               onSaveNew={handleSaveNewJournal}
+              onAskSelectionChange={onAskAbout ? setJournalAskOffer : undefined}
             />
           </div>
 
@@ -807,6 +825,32 @@ export function ItemDetailModal({
           </div>
         </div>
       </div>
+
+      {onAskAbout && journalAskOffer && !isClosing && confirmState === null && (() => {
+        const clamped = clampAskPillPosition(journalAskOffer.x, journalAskOffer.y)
+        return (
+          <AskAboutPill
+            className="org-ask-about"
+            x={clamped.x}
+            y={clamped.y}
+            onAsk={() => {
+              const currentOffer = journalAskOffer
+              setJournalAskOffer(null)
+              currentOffer.collapse()
+              onAskAbout(
+                buildJournalAskQuote({
+                  selectedText: currentOffer.text,
+                  itemKind: activeItem.kind,
+                  itemId: currentItem.id,
+                  itemTitle: currentItem.title,
+                  isPrivate: currentItem.private,
+                  editingEntry: editingJournalEntry
+                })
+              )
+            }}
+          />
+        )
+      })()}
 
       {confirmState && (
         <ConfirmDialog
