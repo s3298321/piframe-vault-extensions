@@ -6,45 +6,12 @@
 import type { ExtensionNavigationApi } from '@piframe/navigation'
 
 export const EXTENSION_ID = 'piframe-vault-organizer'
-export const DEFAULT_ORGANIZER_DIR = 'organizer'
-export const ORGANIZER_LOG_FILENAME = 'activity.jsonl'
+export const ORGANIZER_DIR = 'organizer'
 export const EVENT_ORGANIZER_CHANGED = 'organizer.changed'
 export const SERVICE_ASSOCIATIONS = 'organizer.associations'
 export const SERVICE_PROVIDER_PREFIX = 'organizer.provider.'
 export const SERVICE_OPENER_PREFIX = 'organizer.opener.'
 export const SERVICE_PRIVACY = 'vault.privacy'
-
-export function normalizeOrganizerDir(raw: unknown): string {
-  if (typeof raw !== 'string') {
-    throw new Error('Organizer folder path must be a string.')
-  }
-  if (raw.includes('\0')) {
-    throw new Error('Organizer folder path must not contain NUL bytes.')
-  }
-  const trimmed = raw.trim()
-  if (!trimmed) {
-    throw new Error('Organizer folder path cannot be empty.')
-  }
-  if (trimmed.startsWith('/') || trimmed.startsWith('\\') || /^[a-zA-Z]:/.test(trimmed)) {
-    throw new Error(`Organizer folder path must be vault-relative: ${raw}`)
-  }
-  const segments = trimmed
-    .replaceAll('\\', '/')
-    .split('/')
-    .filter((seg) => seg !== '' && seg !== '.')
-  if (segments.length === 0) {
-    throw new Error('Organizer folder path cannot be empty.')
-  }
-  if (segments.includes('..')) {
-    throw new Error(`Organizer folder path must not traverse outside the vault: ${raw}`)
-  }
-  const first = segments[0]
-  const firstLower = first.toLowerCase()
-  if (firstLower === '.pi' || firstLower === '.piframe' || firstLower === '.git') {
-    throw new Error(`Organizer folder cannot be inside reserved directory '${first}': ${raw}`)
-  }
-  return segments.join('/')
-}
 
 // =============================================================================
 // piframe Host Context Contracts (mirrors src/main/extensions/manager.ts,
@@ -236,7 +203,6 @@ export interface SettingsTabExtensionContext {
 
 export const SETTING_STRATEGIC_GOALS_ENABLED = 'strategicGoalsEnabled'
 export const SETTING_PURPOSES_ENABLED = 'purposesEnabled'
-export const SETTING_ORGANIZER_DIR = 'organizerDir'
 
 export interface ExtensionServicesApi {
   has: (name: string) => Promise<boolean>
@@ -286,7 +252,7 @@ export interface WorkspaceExtensionContext {
 // Organizer Domain Types
 // =============================================================================
 
-export type OrganizerCollection = 'purposes' | 'goals' | 'tacticals'
+export type OrganizerCollection = 'purposes' | 'strategic-goals' | 'tactical-goals'
 export type OrganizerEntityKind = 'purpose' | 'goal' | 'tactical'
 
 export type TacticalState =
@@ -511,49 +477,4 @@ export interface SourceAssociationMatch {
   strategicGoalId: string | null
   private: boolean
   associations: TacticalAssociation[]
-}
-
-// =============================================================================
-// Activity Log Types
-// =============================================================================
-
-export type OrganizerLogActor = 'user' | 'agent'
-
-export type OrganizerLogAction =
-  | 'created'
-  | 'updated'
-  | 'archived'
-  | 'unarchived'
-  | 'state_changed'
-  | 'target_date_added'
-  | 'target_date_changed'
-  | 'target_date_removed'
-  | 'reparented'
-  | 'deleted'
-  | 'journal_added'
-  | 'journal_updated'
-  | 'journal_deleted'
-  | 'association_added'
-  | 'association_removed'
-  | 'action_added'
-  | 'action_updated'
-  | 'action_deleted'
-
-export interface OrganizerLogFieldChange {
-  field: string
-  from: unknown
-  to: unknown
-}
-
-export interface OrganizerLogEntry {
-  id: string
-  timestamp: string
-  actor: OrganizerLogActor
-  action: OrganizerLogAction
-  entityType: OrganizerEntityKind
-  entityId: string
-  entityTitle: string
-  summary: string
-  changes?: OrganizerLogFieldChange[]
-  details?: Record<string, unknown>
 }

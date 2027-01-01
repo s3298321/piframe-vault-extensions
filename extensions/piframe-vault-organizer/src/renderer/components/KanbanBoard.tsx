@@ -560,10 +560,10 @@ export function KanbanBoard({
       <span
         className="org-goal-pill"
         data-goal-color={String(colorIdx)}
-        title={lockedTitle ?? 'Private goal'}
+        title={lockedTitle ?? 'Private strategic goal'}
       >
         <Icon name="lock" size={11} />
-        <span className="org-goal-pill-label">{lockedTitle ?? 'Private goal'}</span>
+        <span className="org-goal-pill-label">{lockedTitle ?? 'Private strategic goal'}</span>
       </span>
     )
   }

@@ -2,7 +2,7 @@
 /**
  * Two-phase atomic migration CLI converting a legacy piframe vault:
  *   - `.piflock-vault` / `.pifprivate` / `*.pifenc` -> `.vlock-vault` / `.vlock-private` / `*.vlock` (Vault Lock v1)
- *   - `.pi/piframe-extension-data/piframe-organizer/` -> `<vault>/<organizerDir>/` (default: `organizer/`)
+ *   - `.pi/piframe-extension-data/piframe-organizer/` -> `<vault>/organizer/` (`goals/` -> `strategic-goals/`, `tacticals/` -> `tactical-goals/`, dropping legacy `activity.jsonl`)
  *   - `.piframe/extension-settings/piframe-organizer.json` -> `piframe-vault-organizer.json` (copy if absent)
  *
  * Zero external dependencies (Node.js >= 20 built-ins only).
@@ -40,12 +40,16 @@ const VLOCK_FOLDER_MARKER = '.vlock-private'
 const LEGACY_SUFFIX = '.pifenc'
 const VLOCK_SUFFIX = '.vlock'
 
-const DEFAULT_ORGANIZER_DIR = 'organizer'
+const ORGANIZER_DIR = 'organizer'
 const LEGACY_ORGANIZER_REL = '.pi/piframe-extension-data/piframe-organizer'
 const LEGACY_SETTINGS_REL = '.piframe/extension-settings/piframe-organizer.json'
 const NEW_SETTINGS_REL = '.piframe/extension-settings/piframe-vault-organizer.json'
+const LEGACY_COLLECTION_RENAMES = {
+  goals: 'strategic-goals',
+  tacticals: 'tactical-goals'
+}
+const DROPPED_LEGACY_ORGANIZER_ENTRIES = new Set(['activity.jsonl'])
 
-const RESERVED_TOP_DIRS = new Set(['.pi', '.piframe', '.git'])
 const SKIPPED_WALK_DIRS = new Set(['.git', 'node_modules', '.pi', '.piframe'])
 
 export class InvalidPasswordError extends Error {
@@ -320,30 +324,6 @@ function encryptVlockEnvelope(vmk, plaintext) {
   }
 }
 
-function normalizeOrganizerDir(raw) {
-  const value = raw === undefined || raw === null ? DEFAULT_ORGANIZER_DIR : String(raw).trim()
-  if (!value) {
-    throw new Error('organizerDir must be a non-empty vault-relative path.')
-  }
-  if (value.includes('\0')) {
-    throw new Error('organizerDir must not contain NUL bytes.')
-  }
-  const posix = value.replace(/\\/g, '/').replace(/\/+$/g, '')
-  if (!posix || posix.startsWith('/') || /^[A-Za-z]:/.test(posix)) {
-    throw new Error(`organizerDir must be a relative path inside the vault: "${value}"`)
-  }
-  const segments = posix.split('/')
-  for (const seg of segments) {
-    if (!seg || seg === '.' || seg === '..') {
-      throw new Error(`organizerDir contains invalid path segment: "${value}"`)
-    }
-  }
-  if (RESERVED_TOP_DIRS.has(segments[0].toLowerCase())) {
-    throw new Error(`organizerDir must not be inside reserved folder "${segments[0]}".`)
-  }
-  return segments.join('/')
-}
-
 function lstatSafe(targetPath) {
   try {
     return fs.lstatSync(targetPath)
@@ -474,7 +454,7 @@ export function migrateLegacyVault(vaultDir, options = {}) {
   const skipLock = Boolean(options.skipLock)
   const skipOrganizer = Boolean(options.skipOrganizer)
   const skipSettings = Boolean(options.skipSettings)
-  const organizerDir = normalizeOrganizerDir(options.organizerDir)
+  const organizerDir = ORGANIZER_DIR
 
   // Preflight discovery
   const lockDiscovery = skipLock
@@ -561,9 +541,7 @@ export function migrateLegacyVault(vaultDir, options = {}) {
       )
     }
     preflightSettingsPayload = { ...parsed }
-    if (organizerDir !== DEFAULT_ORGANIZER_DIR) {
-      preflightSettingsPayload.organizerDir = organizerDir
-    }
+    delete preflightSettingsPayload.organizerDir
   }
 
   const report = {
@@ -702,18 +680,28 @@ export function migrateLegacyVault(vaultDir, options = {}) {
       report.lock.migratedMarkers = lockDiscovery.folderMarkers.length
     }
 
-    // Phase 2: Organizer data migration (.pi/piframe-extension-data/piframe-organizer -> <organizerDir>)
+    // Phase 2: Organizer data migration (.pi/piframe-extension-data/piframe-organizer -> organizer/)
+    // Renames goals/ -> strategic-goals/, tacticals/ -> tactical-goals/, and drops legacy activity.jsonl.
     if (foundLegacyOrganizerDir && targetOrgAbs) {
       const targetExisted = Boolean(lstatSafe(targetOrgAbs))
       fs.mkdirSync(targetOrgAbs, { recursive: true })
       const entries = fs.readdirSync(legacyOrgAbs)
       const movedEntries = []
+      const droppedEntries = []
       try {
         for (const name of entries) {
           const src = path.join(legacyOrgAbs, name)
-          const dst = path.join(targetOrgAbs, name)
+          if (DROPPED_LEGACY_ORGANIZER_ENTRIES.has(name)) {
+            droppedEntries.push(src)
+            continue
+          }
+          const targetName = LEGACY_COLLECTION_RENAMES[name] ?? name
+          const dst = path.join(targetOrgAbs, targetName)
           moveEntrySafe(src, dst)
           movedEntries.push([src, dst])
+        }
+        for (const dropped of droppedEntries) {
+          fs.rmSync(dropped, { force: true })
         }
       } catch (err) {
         for (let i = movedEntries.length - 1; i >= 0; i--) {
@@ -821,7 +809,6 @@ function promptPasswordMasked(promptText) {
 function parseCliArgs(argv) {
   const opts = {
     vaultDir: null,
-    organizerDir: DEFAULT_ORGANIZER_DIR,
     dryRun: false,
     skipLock: false,
     skipOrganizer: false,
@@ -848,12 +835,6 @@ function parseCliArgs(argv) {
       opts.skipSettings = true
     } else if (arg === '--password-stdin') {
       opts.passwordStdin = true
-    } else if (arg === '--organizer-dir') {
-      const next = argv[++i]
-      if (!next) throw new Error('--organizer-dir requires a value.')
-      opts.organizerDir = next
-    } else if (arg.startsWith('--organizer-dir=')) {
-      opts.organizerDir = arg.slice('--organizer-dir='.length)
     } else if (arg.startsWith('-')) {
       throw new Error(`Unknown option: ${arg}`)
     } else if (!opts.vaultDir) {
@@ -870,10 +851,9 @@ function printUsage() {
   node scripts/migrate-legacy-vault.mjs <vault-dir> [options]
 
 Options:
-  --organizer-dir <dir>  Target vault-relative folder for organizer data (default: organizer)
   --dry-run              Preview migration plan without modifying any files
   --skip-lock            Skip .piflock-vault / .pifprivate / *.pifenc -> .vlock migration
-  --skip-organizer       Skip moving .pi/piframe-extension-data/piframe-organizer/
+  --skip-organizer       Skip moving .pi/piframe-extension-data/piframe-organizer/ -> organizer/
   --skip-settings        Skip copying .piframe/extension-settings/piframe-organizer.json
   --password-stdin       Read existing vault password from stdin (for automation)
   -h, --help             Show this help
@@ -897,7 +877,6 @@ async function runCli() {
   try {
     // Run dry-run discovery first to know if a password is needed
     const preview = migrateLegacyVault(opts.vaultDir, {
-      organizerDir: opts.organizerDir,
       dryRun: true,
       skipLock: opts.skipLock,
       skipOrganizer: opts.skipOrganizer,
@@ -926,7 +905,6 @@ async function runCli() {
     }
 
     const result = migrateLegacyVault(opts.vaultDir, {
-      organizerDir: opts.organizerDir,
       dryRun: false,
       skipLock: opts.skipLock,
       skipOrganizer: opts.skipOrganizer,
@@ -947,13 +925,10 @@ async function runCli() {
     console.log('')
     console.log('Post-migration checklist:')
     console.log(
-      '  1. Update .vaultignore rules: replace *.pifenc* / .pifprivate / .piflock* with *.vlock* / .vlock-private / .vlock-vault*.'
+      '  1. Review .vaultignore rules: remove legacy *.pifenc* / .pifprivate / .piflock* entries (encrypted .vlock files and .vlock-vault are safe to sync; use local-* folders or .nosync for local-only content).'
     )
     console.log(
-      `  2. Update vault-sync settings.json roots to include "${result.organizer.targetDir}" (if syncing organizer data).`
-    )
-    console.log(
-      '  3. Install piframe-vault-lock and piframe-vault-organizer in piframe and uninstall the legacy extensions.'
+      '  2. Install piframe-vault-lock and piframe-vault-organizer in piframe and uninstall the legacy extensions.'
     )
   } catch (err) {
     console.error(`Migration failed: ${err.message}`)

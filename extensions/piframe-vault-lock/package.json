@@ -1,6 +1,6 @@
 {
   "name": "piframe-vault-lock",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Post-quantum encrypted vault files and folders (.vlock) implementing the Vault Lock v1 specification for piframe",
   "type": "module",
   "license": "MIT",

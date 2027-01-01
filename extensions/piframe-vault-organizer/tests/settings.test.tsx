@@ -4,9 +4,13 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SettingsApp } from '../src/renderer/SettingsApp'
-import { SETTING_ORGANIZER_DIR, type SettingsTabExtensionContext } from '../src/shared/types'
+import {
+  SETTING_PURPOSES_ENABLED,
+  SETTING_STRATEGIC_GOALS_ENABLED,
+  type SettingsTabExtensionContext
+} from '../src/shared/types'
 
-describe('piframe-vault-organizer SettingsApp (Storage Folder)', () => {
+describe('piframe-vault-organizer SettingsApp (Hierarchy)', () => {
   let container: HTMLDivElement | null = null
   let root: Root | null = null
 
@@ -21,12 +25,14 @@ describe('piframe-vault-organizer SettingsApp (Storage Folder)', () => {
     container = null
   })
 
-  it('validates and saves pointer-only organizerDir setting without moving files', async () => {
-    const store = new Map<string, unknown>([[SETTING_ORGANIZER_DIR, 'organizer']])
+  it('toggles Strategic Goals and Purposes hierarchy settings without exposing a custom Storage Folder field', async () => {
+    const store = new Map<string, unknown>([
+      [SETTING_STRATEGIC_GOALS_ENABLED, false],
+      [SETTING_PURPOSES_ENABLED, false]
+    ])
     const setMock = vi.fn(async (key: string, value: unknown) => {
       store.set(key, value)
     })
-    const rpcCall = vi.fn(async () => null)
 
     const ctx: SettingsTabExtensionContext = {
       kind: 'settingsTab',
@@ -37,7 +43,7 @@ describe('piframe-vault-organizer SettingsApp (Storage Folder)', () => {
       projectTrusted: true,
       theme: { theme: 'bond', effectiveAppearance: 'dark', reducedTransparency: false },
       rpc: {
-        call: rpcCall as unknown as SettingsTabExtensionContext['rpc']['call'],
+        call: vi.fn(async () => null) as unknown as SettingsTabExtensionContext['rpc']['call'],
         onEvent: () => () => {}
       },
       settings: {
@@ -63,45 +69,35 @@ describe('piframe-vault-organizer SettingsApp (Storage Folder)', () => {
       await Promise.resolve()
     })
 
-    expect(container.textContent).toContain('Storage Folder')
-    expect(container.textContent).toMatch(/without moving/i)
+    expect(container.textContent).toContain('Hierarchy')
+    expect(container.textContent).not.toContain('Storage Folder')
+    expect(container.querySelector('input[aria-label="Organizer folder path"]')).toBeNull()
 
-    const input = container.querySelector<HTMLInputElement>('input[aria-label="Organizer folder path"]')!
-    expect(input).not.toBeNull()
-    expect(input.value).toBe('organizer')
+    const goalsToggle = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Enable Strategic Goals"]'
+    )!
+    const purposesToggle = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Enable Purposes"]'
+    )!
+    expect(goalsToggle).not.toBeNull()
+    expect(purposesToggle.disabled).toBe(true)
 
-    const form = input.closest('form')!
-    const setInputValue = (val: string) => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-      setter.call(input, val)
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-      input.dispatchEvent(new Event('change', { bubbles: true }))
-    }
-
-    // Invalid reserved path `.pi/org` rejected
     await act(async () => {
-      setInputValue('.pi/org')
-    })
-    await act(async () => {
-      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      goalsToggle.click()
       await Promise.resolve()
     })
-    expect(setMock).not.toHaveBeenCalled()
-    expect(container.textContent).toMatch(/\.pi|\.piframe|reserved/i)
+    expect(setMock).toHaveBeenCalledWith(SETTING_STRATEGIC_GOALS_ENABLED, true, 'project')
+    expect(purposesToggle.disabled).toBe(false)
 
-    // Valid custom folder saved
     await act(async () => {
-      setInputValue('planning/board')
-    })
-    await act(async () => {
-      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      purposesToggle.click()
       await Promise.resolve()
     })
-    expect(setMock).toHaveBeenCalledWith(SETTING_ORGANIZER_DIR, 'planning/board', 'project')
+    expect(setMock).toHaveBeenCalledWith(SETTING_PURPOSES_ENABLED, true, 'project')
   })
 
   it('disables This Project scope when no trusted project is open', async () => {
-    const store = new Map<string, unknown>([[SETTING_ORGANIZER_DIR, 'organizer']])
+    const store = new Map<string, unknown>()
     const ctx: SettingsTabExtensionContext = {
       kind: 'settingsTab',
       extensionId: 'piframe-vault-organizer',

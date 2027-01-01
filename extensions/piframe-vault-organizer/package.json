@@ -1,6 +1,6 @@
 {
   "name": "piframe-vault-organizer",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Local-only, file-backed Strategic Goals, Tactical Goals, and optional Purposes Kanban workspace for piframe built on the vault-organizer specification",
   "type": "module",
   "license": "MIT",
@@ -65,7 +65,6 @@
     "test:watch": "vitest"
   },
   "devDependencies": {
-    "@piframe/activity-log": "^0.2.0",
     "@piframe/navigation": "^0.2.0",
     "@piframe/ui": "^0.2.0",
     "@types/node": "^22.20.0",

@@ -7,7 +7,7 @@
  * - `organizer_close_item` (closes the open card in the Organizer UI)
  * - `organizer_set_filters` (adjusts board filters in the Organizer UI)
  *
- * All domain CRUD/query/review workflows operate directly on plain JSON files in `<vault>/<organizerDir>/`
+ * All domain CRUD/query/review workflows operate directly on plain JSON files in `<vault>/organizer/`
  * using standard file tools guided by the vendored `vault-organizer` skill — zero domain-logic tool wrappers.
  *
  * PRIVACY INVARIANT: Never opens, reads, decrypts, or exposes `.json.vlock` items.
@@ -17,9 +17,8 @@ import { existsSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { createWorkspaceNavigationTool } from '@piframe/navigation'
 import {
-  DEFAULT_ORGANIZER_DIR,
   EXTENSION_ID,
-  normalizeOrganizerDir,
+  ORGANIZER_DIR,
   type OrganizerActiveItem,
   type OrganizerCollection,
   type OrganizerEntityKind
@@ -27,7 +26,6 @@ import {
 
 export interface OrganizerGlobalBridge {
   vaultPath: string | null
-  getOrganizerDir: () => string
   getActiveItem: () => OrganizerActiveItem | null
   getHierarchySettings: () => { strategicGoalsEnabled: boolean; purposesEnabled: boolean }
   notifyChanged: () => void
@@ -39,46 +37,11 @@ declare global {
 }
 
 const LOCKED_SUFFIX = '.json.vlock'
-const FOLDER_MARKER_FILE = '.vlock-private'
 
 function kindToCollection(kind: OrganizerEntityKind): OrganizerCollection {
   if (kind === 'purpose') return 'purposes'
-  if (kind === 'goal') return 'goals'
-  return 'tacticals'
-}
-
-function getEffectiveOrganizerDir(): string {
-  const raw = globalThis.__PIFRAME_ORGANIZER__?.getOrganizerDir?.()
-  if (!raw) return DEFAULT_ORGANIZER_DIR
-  try {
-    return normalizeOrganizerDir(raw)
-  } catch {
-    return DEFAULT_ORGANIZER_DIR
-  }
-}
-
-function dirHasPrivateMarker(dirAbs: string): boolean {
-  try {
-    return readdirSync(dirAbs).some((name) => name.toLowerCase() === FOLDER_MARKER_FILE)
-  } catch {
-    return false
-  }
-}
-
-function isCollectionSubtreePrivate(
-  vaultPath: string,
-  organizerDir: string,
-  collection: OrganizerCollection
-): boolean {
-  if (dirHasPrivateMarker(vaultPath)) return true
-  let cursor = vaultPath
-  for (const seg of organizerDir.split('/')) {
-    cursor = path.join(cursor, seg)
-    if (!existsSync(cursor)) return false
-    if (dirHasPrivateMarker(cursor)) return true
-  }
-  const colDir = path.join(cursor, collection)
-  return existsSync(colDir) && dirHasPrivateMarker(colDir)
+  if (kind === 'goal') return 'strategic-goals'
+  return 'tactical-goals'
 }
 
 function isEntityLockedOnDisk(
@@ -87,12 +50,8 @@ function isEntityLockedOnDisk(
   id: string
 ): boolean {
   if (!vaultPath || !id) return false
-  const organizerDir = getEffectiveOrganizerDir()
   const collection = kindToCollection(kind)
-  if (isCollectionSubtreePrivate(vaultPath, organizerDir, collection)) {
-    return true
-  }
-  const colDir = path.resolve(vaultPath, ...organizerDir.split('/'), collection)
+  const colDir = path.resolve(vaultPath, ORGANIZER_DIR, collection)
   if (!existsSync(colDir)) return false
   try {
     for (const name of readdirSync(colDir)) {
@@ -150,7 +109,7 @@ export default function piframeVaultOrganizerPiExtension(pi: PiExtensionAPI): vo
     name: 'organizer_get_active_item',
     label: 'Get active Organizer item',
     description:
-      'Returns the currently open non-private Purpose, Strategic Goal, or Tactical in the Organizer UI (including its vault-relative JSON filePath so you can read/edit it directly). Returns { active: null } when nothing is open or when a private (.vlock) item is open.',
+      'Returns the currently open non-private Purpose, Strategic Goal, or Tactical Goal in the Organizer UI (including its vault-relative JSON filePath so you can read/edit it directly). Returns { active: null } when nothing is open or when a private (.vlock) item is open.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -158,25 +117,21 @@ export default function piframeVaultOrganizerPiExtension(pi: PiExtensionAPI): vo
     },
     execute: async (_callId, _params, _signal, _onUpdate, ctx) => {
       const bridge = globalThis.__PIFRAME_ORGANIZER__
-      const organizerDir = getEffectiveOrganizerDir()
       if (!bridge) {
         return okResult('Organizer UI is not currently mounted in piframe.', {
-          active: null,
-          organizerDir
+          active: null
         })
       }
       const active = bridge.getActiveItem()
       if (!active) {
         return okResult('No non-private Organizer item is currently open.', {
-          active: null,
-          organizerDir
+          active: null
         })
       }
       const vaultPath = bridge.vaultPath ?? ctx?.cwd ?? null
       if (isEntityLockedOnDisk(vaultPath, active.kind, active.id)) {
         return okResult('No non-private Organizer item is currently open.', {
-          active: null,
-          organizerDir
+          active: null
         })
       }
       const label = active.title
@@ -184,8 +139,7 @@ export default function piframeVaultOrganizerPiExtension(pi: PiExtensionAPI): vo
         : `${active.kind}:${active.id}`
       const pathNote = active.filePath ? ` at ${active.filePath}` : ''
       return okResult(`Active Organizer item: ${label}${pathNote}.`, {
-        active,
-        organizerDir
+        active
       })
     }
   })
@@ -199,7 +153,7 @@ export default function piframeVaultOrganizerPiExtension(pi: PiExtensionAPI): vo
       name: 'organizer_open_item',
       label: 'Open Organizer Item',
       description:
-        'Open a non-private Purpose, Strategic Goal, or Tactical card in the Organizer workspace UI.',
+        'Open a non-private Purpose, Strategic Goal, or Tactical Goal card in the Organizer workspace UI.',
       promptSnippet: 'Open a Purpose, Strategic Goal, or Tactical Goal in Organizer',
       parameters: {
         type: 'object',
@@ -294,7 +248,7 @@ export default function piframeVaultOrganizerPiExtension(pi: PiExtensionAPI): vo
           },
           goalFilter: {
             type: ['string', 'null'],
-            description: 'Filter by strategicGoalId, or null to clear goal filter.'
+            description: 'Filter by strategicGoalId, or null to clear the Strategic Goal filter.'
           },
           showArchived: {
             type: 'boolean',

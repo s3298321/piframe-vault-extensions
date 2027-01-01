@@ -576,7 +576,7 @@ export function ItemDetailModal({
                               {tactical.strategicGoalId &&
                                 !goals.some((g) => g.id === tactical.strategicGoalId) && (
                                   <option value={tactical.strategicGoalId}>
-                                    {lockedNameById.goals[tactical.strategicGoalId] ?? 'Private goal'}
+                                    {lockedNameById.goals[tactical.strategicGoalId] ?? 'Private strategic goal'}
                                   </option>
                                 )}
                             </Select>

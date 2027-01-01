@@ -14,10 +14,8 @@ import {
 } from '@piframe/ui/react'
 import { subscribeWorkspaceNavigation } from '@piframe/navigation'
 import {
-  DEFAULT_ORGANIZER_DIR,
-  normalizeOrganizerDir,
+  ORGANIZER_DIR,
   SERVICE_PRIVACY,
-  SETTING_ORGANIZER_DIR,
   SETTING_PURPOSES_ENABLED,
   SETTING_STRATEGIC_GOALS_ENABLED,
   type AddAssociationInput,
@@ -180,7 +178,6 @@ export function OrganizerApp({ ctx }: OrganizerAppProps): JSX.Element {
   const [privacyStatus, setPrivacyStatus] = useState<OrganizerPrivacyStatus>(DEFAULT_PRIVACY_STATUS)
   const [strategicGoalsEnabled, setStrategicGoalsEnabled] = useState(false)
   const [purposesEnabled, setPurposesEnabled] = useState(false)
-  const organizerDirRef = useRef<string>(DEFAULT_ORGANIZER_DIR)
   const [purposeFilter, setPurposeFilter] = useState<PurposeFilter>('all')
   const [goalFilter, setGoalFilter] = useState<string | null>(null)
   const [showArchived, setShowArchived] = useState(false)
@@ -413,8 +410,7 @@ export function OrganizerApp({ ctx }: OrganizerAppProps): JSX.Element {
         return
       }
       const evPath = typeof event.path === 'string' ? event.path.replaceAll('\\', '/') : ''
-      const orgDir = organizerDirRef.current
-      if (evPath === orgDir || evPath.startsWith(`${orgDir}/`)) {
+      if (evPath === ORGANIZER_DIR || evPath.startsWith(`${ORGANIZER_DIR}/`)) {
         scheduleRefresh()
       }
     })
@@ -455,30 +451,16 @@ export function OrganizerApp({ ctx }: OrganizerAppProps): JSX.Element {
     }
   }, [ctx.fileLayer, ctx.services, purgePrivateState, refreshPrivacyStatus, refreshSnapshot])
 
-  // Load and reactively track optional hierarchy settings and configured organizerDir.
+  // Load and reactively track optional hierarchy settings.
   const loadHierarchySettings = useCallback(async (): Promise<{
     strategicGoalsEnabled: boolean
     purposesEnabled: boolean
   }> => {
     try {
-      const [rawGoals, rawPurposes, rawDir] = await Promise.all([
+      const [rawGoals, rawPurposes] = await Promise.all([
         ctx.settings.get<unknown>(SETTING_STRATEGIC_GOALS_ENABLED, 'effective'),
-        ctx.settings.get<unknown>(SETTING_PURPOSES_ENABLED, 'effective'),
-        ctx.settings.get<unknown>(SETTING_ORGANIZER_DIR, 'effective')
+        ctx.settings.get<unknown>(SETTING_PURPOSES_ENABLED, 'effective')
       ])
-      let nextDir = DEFAULT_ORGANIZER_DIR
-      if (typeof rawDir === 'string' && rawDir.trim()) {
-        try {
-          nextDir = normalizeOrganizerDir(rawDir)
-        } catch {
-          nextDir = DEFAULT_ORGANIZER_DIR
-        }
-      }
-      const dirChanged = organizerDirRef.current !== nextDir
-      organizerDirRef.current = nextDir
-      if (dirChanged && mountedRef.current) {
-        void refreshSnapshot()
-      }
       if (!mountedRef.current) {
         return {
           strategicGoalsEnabled: rawGoals === true,
