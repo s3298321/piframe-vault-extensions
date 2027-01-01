@@ -6,20 +6,17 @@
  * `globalThis.__PIFRAME_ORGANIZER__` (strictly hiding private items from Pi sessions).
  *
  * Privacy is completely optional and delegated to the cross-extension `'vault.privacy'`
- * service (provided by `piframe-private`) when installed and enabled.
+ * service (provided by `piframe-vault-lock`) when installed and enabled.
  */
 
 import { existsSync, statSync } from 'node:fs'
 import path from 'node:path'
 import {
-  DEFAULT_ORGANIZER_DIR,
   EVENT_ORGANIZER_CHANGED,
-  normalizeOrganizerDir,
   SERVICE_ASSOCIATIONS,
   SERVICE_OPENER_PREFIX,
   SERVICE_PRIVACY,
   SERVICE_PROVIDER_PREFIX,
-  SETTING_ORGANIZER_DIR,
   SETTING_PURPOSES_ENABLED,
   SETTING_STRATEGIC_GOALS_ENABLED,
   type AssociationRepertoireItem,
@@ -58,7 +55,6 @@ const VALID_ACTION_STATUSES = new Set<TacticalActionStatus>(['planned', 'done', 
 
 export interface OrganizerGlobalBridge {
   vaultPath: string | null
-  getOrganizerDir: () => string
   getActiveItem: () => OrganizerActiveItem | null
   getHierarchySettings: () => { strategicGoalsEnabled: boolean; purposesEnabled: boolean }
   notifyChanged: () => void
@@ -260,7 +256,7 @@ function createPrivacyClient(services: ExtensionBackendServicesApi): OrganizerPr
 
   const requireService = (): void => {
     if (!services.has(SERVICE_PRIVACY)) {
-      throw new Error('Install and enable Private Files extension to use private items.')
+      throw new Error('Install and enable Vault Lock extension to use private items.')
     }
   }
 
@@ -337,27 +333,8 @@ function createPrivacyClient(services: ExtensionBackendServicesApi): OrganizerPr
 export function activate(ctx: PiframeMainContext): () => void {
   const privacy = createPrivacyClient(ctx.services)
 
-  const readConfiguredOrganizerDir = (): string => {
-    const raw = ctx.settings.get(SETTING_ORGANIZER_DIR, 'effective')
-    if (typeof raw === 'string' && raw.trim()) {
-      try {
-        return normalizeOrganizerDir(raw)
-      } catch {
-        return DEFAULT_ORGANIZER_DIR
-      }
-    }
-    return DEFAULT_ORGANIZER_DIR
-  }
-
-  let cachedStore: OrganizerStore | null = null
-  const getStore = (): OrganizerStore | null => {
-    if (!ctx.projectPath) return null
-    const dir = readConfiguredOrganizerDir()
-    if (!cachedStore || cachedStore.getOrganizerDir() !== dir) {
-      cachedStore = new OrganizerStore({ vaultPath: ctx.projectPath, privacy, organizerDir: dir })
-    }
-    return cachedStore
-  }
+  const store = ctx.projectPath ? new OrganizerStore({ vaultPath: ctx.projectPath, privacy }) : null
+  const getStore = (): OrganizerStore | null => store
 
   let disposed = false
   let activeItem: OrganizerActiveItem | null = null
@@ -392,7 +369,6 @@ export function activate(ctx: PiframeMainContext): () => void {
 
   const bridge: OrganizerGlobalBridge = {
     vaultPath: ctx.projectPath,
-    getOrganizerDir: readConfiguredOrganizerDir,
     getActiveItem: () => {
       if (!activeItem) return null
       const s = getStore()
@@ -447,10 +423,6 @@ export function activate(ctx: PiframeMainContext): () => void {
   // ---------------------------------------------------------------------------
   // RPC Handlers
   // ---------------------------------------------------------------------------
-
-  ctx.registerRpc('organizer.getOrganizerDir', (): string => {
-    return readConfiguredOrganizerDir()
-  })
 
   ctx.registerRpc('organizer.notifyChanged', (): void => {
     emitChanged()
@@ -1014,7 +986,7 @@ export function activate(ctx: PiframeMainContext): () => void {
         const snapshot = await s.getSnapshot()
         const tactical = snapshot.tacticals.find((t) => t.id === tacticalId)
         if (!tactical) {
-          return { status: 'error', message: `Tactical not found or locked: ${tacticalId}` }
+          return { status: 'error', message: `Tactical goal not found or locked: ${tacticalId}` }
         }
 
         const absPath = path.join(vaultPath, normalizedPath)

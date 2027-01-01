@@ -32,7 +32,6 @@ export interface OpenAssociationResult {
 }
 
 export interface OrganizerRpcClient {
-  getOrganizerDir: () => Promise<string>
   notifyChanged: () => Promise<void>
   getPrivacyStatus: () => Promise<OrganizerPrivacyStatus>
   lockPrivacy: () => Promise<OrganizerPrivacyStatus>
@@ -91,7 +90,6 @@ export interface OrganizerRpcClient {
 
 export function createOrganizerRpcClient(rpc: ExtensionRpcApi): OrganizerRpcClient {
   return {
-    getOrganizerDir: () => rpc.call<string>('organizer.getOrganizerDir'),
     notifyChanged: () => rpc.call<void>('organizer.notifyChanged'),
     getPrivacyStatus: () => rpc.call<OrganizerPrivacyStatus>('organizer.getPrivacyStatus'),
     lockPrivacy: () => rpc.call<OrganizerPrivacyStatus>('organizer.lockPrivacy'),

@@ -575,13 +575,22 @@ export class VaultLockLayer implements ProjectFileLayerRegistration {
   isProtectedPath(vaultPath: string, logicalRelPath: string): boolean {
     const normalized = normalizeRelPath(logicalRelPath, { allowEmpty: true })
     if (normalized.length === 0 || isInsideReservedDir(normalized)) return false
-    if (this.findPrivateAncestorFolder(vaultPath, normalized) !== null) {
-      return true
+    // An existing plaintext file is public, even if it resides inside a `.vlock-private` folder.
+    if (this.hasPlaintextFile(vaultPath, normalized)) {
+      return false
     }
     if (this.hasEncryptedSibling(vaultPath, normalized) !== null) {
-      return !this.hasPlaintextFile(vaultPath, normalized)
+      return true
     }
-    return this.isFolderMarkedPrivate(vaultPath, normalized)
+    try {
+      const abs = resolveVaultPath(vaultPath, normalized, { mustExist: true })
+      if (statSync(abs).isDirectory()) {
+        return this.isFolderMarkedPrivate(vaultPath, normalized)
+      }
+    } catch {
+      // Non-existent path is not an existing locked file.
+    }
+    return false
   }
 
   transformTree(_vaultPath: string, nodes: ProjectTreeNode[]): ProjectTreeNode[] {
@@ -636,15 +645,6 @@ export class VaultLockLayer implements ProjectFileLayerRegistration {
                 protected: true
               })
             }
-            continue
-          }
-
-          if (levelPrivate) {
-            out.push({
-              ...item,
-              badge: 'lock',
-              protected: true
-            })
             continue
           }
 
@@ -825,13 +825,6 @@ export class VaultLockLayer implements ProjectFileLayerRegistration {
       vaultPath,
       logicalRelPath
     )
-    const privateAncestor = this.findPrivateAncestorFolder(vaultPath, normalized)
-    if (privateAncestor !== null) {
-      throw new VaultPathError(
-        'EACCES',
-        `Cannot make "${normalized}" non-private while parent folder "${privateAncestor}" is private. Move it out or make "${privateAncestor}" non-private first.`
-      )
-    }
     if (existsSync(plainAbs) && statSync(plainAbs).isFile() && !existsSync(encAbs)) {
       return { relPath: normalized }
     }
@@ -932,11 +925,12 @@ export class VaultLockLayer implements ProjectFileLayerRegistration {
     context?: FileWriteContext
   ): boolean {
     if (isInsideReservedDir(normalized)) return false
+    // Existing plaintext files stay public even inside a `.vlock-private` folder.
+    if (this.hasPlaintextFile(vaultPath, normalized)) return false
+    if (this.hasEncryptedSibling(vaultPath, normalized) !== null) return true
     if (this.findPrivateAncestorFolder(vaultPath, normalized) !== null) {
       return true
     }
-    if (this.hasPlaintextFile(vaultPath, normalized)) return false
-    if (this.hasEncryptedSibling(vaultPath, normalized) !== null) return true
     if (context?.sourceFilePath) {
       try {
         const sourceNormalized = normalizeRelPath(context.sourceFilePath)
@@ -1195,11 +1189,10 @@ export class VaultLockLayer implements ProjectFileLayerRegistration {
     vmk: Buffer
   ): void {
     const realRoot = realpathSync(vaultPath)
-    const walk = (srcDir: string, destDir: string, encryptHere: boolean): void => {
+    const walk = (srcDir: string, destDir: string, encryptPlain: boolean): void => {
       mkdirSync(destDir, { recursive: true })
       const srcHasMarker = this.dirHasPrivateMarker(srcDir)
-      const shouldEncrypt = encryptHere || srcHasMarker
-      if (shouldEncrypt) {
+      if (encryptPlain || srcHasMarker) {
         atomicWriteBytes(path.join(destDir, FOLDER_MARKER_FILE), FOLDER_MARKER_CONTENT)
       }
       for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
@@ -1221,12 +1214,12 @@ export class VaultLockLayer implements ProjectFileLayerRegistration {
         }
         if (stat.isSymbolicLink()) continue
         if (stat.isDirectory()) {
-          walk(srcChild, path.join(destDir, entry.name), shouldEncrypt)
+          walk(srcChild, path.join(destDir, entry.name), encryptPlain)
         } else if (stat.isFile()) {
           if (isEncryptedFilename(entry.name)) {
             const plain = decryptFileEnvelope(vmk, readFileSync(srcChild))
             atomicWriteBytes(path.join(destDir, entry.name), encryptFileEnvelope(vmk, plain))
-          } else if (shouldEncrypt) {
+          } else if (encryptPlain) {
             const plain = readFileSync(srcChild)
             atomicWriteBytes(
               path.join(destDir, `${entry.name}${ENC_SUFFIX}`),
@@ -1980,13 +1973,6 @@ export class VaultLockLayer implements ProjectFileLayerRegistration {
   }
 
   private decryptFileInPlace(vaultPath: string, logicalRelPath: string): void {
-    const privateAncestor = this.findPrivateAncestorFolder(vaultPath, logicalRelPath)
-    if (privateAncestor !== null) {
-      throw new VaultPathError(
-        'EACCES',
-        `Cannot make "${logicalRelPath}" non-private while parent folder "${privateAncestor}" is private. Move it out or make "${privateAncestor}" non-private first.`
-      )
-    }
     const { plainRel, plaintext } = this.decryptSingleFile(vaultPath, logicalRelPath)
     if (isMarkdownPath(plainRel)) {
       const embeds = extractMarkdownLocalEmbeds(plaintext.toString('utf8'), plainRel)

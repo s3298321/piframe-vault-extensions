@@ -39,7 +39,6 @@ function createHarness(initialSnapshot: OrganizerSnapshot) {
   let privacyDelayResolver: ((status: { available: boolean; initialized: boolean; locked: boolean }) => void) | null = null
 
   const rpcCall = vi.fn(async (method: string, _params?: unknown) => {
-    if (method === 'organizer.getOrganizerDir') return 'organizer'
     if (method === 'organizer.getPrivacyStatus') {
       if (privacyDelayResolver) {
         return new Promise((resolve) => {
@@ -87,7 +86,7 @@ function createHarness(initialSnapshot: OrganizerSnapshot) {
     },
     settings: {
       getAll: async () => ({}),
-      get: async (key) => (key === 'organizerDir' ? 'organizer' : false) as never,
+      get: async () => false as never,
       set: async () => {},
       delete: async () => {},
       reset: async () => {},
@@ -156,7 +155,7 @@ describe('OrganizerApp live watching, unsaved modal safety, and out-of-order RPC
     vi.useRealTimers()
   })
 
-  it('refreshes live on ctx.project.watch events inside organizerDir and ignores unrelated paths', async () => {
+  it('refreshes live on ctx.project.watch events inside organizer/ and ignores unrelated paths', async () => {
     vi.useFakeTimers()
     const harness = createHarness({
       purposes: [],
@@ -196,7 +195,7 @@ describe('OrganizerApp live watching, unsaved modal safety, and out-of-order RPC
       lockedNameById: { purposes: {}, goals: {} }
     })
     await act(async () => {
-      harness.emitWatch({ type: 'file-changed', path: 'organizer/tacticals/Updated By External Agent--tac_1.json' })
+      harness.emitWatch({ type: 'file-changed', path: 'organizer/tactical-goals/Updated By External Agent--tac_1.json' })
       vi.advanceTimersByTime(250)
       await Promise.resolve()
       await Promise.resolve()
@@ -262,7 +261,7 @@ describe('OrganizerApp live watching, unsaved modal safety, and out-of-order RPC
       lockedNameById: { purposes: {}, goals: {} }
     })
     await act(async () => {
-      harness.emitWatch({ type: 'file-changed', path: 'organizer/tacticals/Initial Task--tac_1.json' })
+      harness.emitWatch({ type: 'file-changed', path: 'organizer/tactical-goals/Initial Task--tac_1.json' })
       vi.advanceTimersByTime(250)
       await Promise.resolve()
       await Promise.resolve()
@@ -375,7 +374,7 @@ describe('OrganizerApp live watching, unsaved modal safety, and out-of-order RPC
       lockedNameById: { purposes: {}, goals: {} }
     })
     await act(async () => {
-      harness.emitWatch({ type: 'file-changed', path: 'organizer/tacticals/Agent Renamed Title--tac_1.json' })
+      harness.emitWatch({ type: 'file-changed', path: 'organizer/tactical-goals/Agent Renamed Title--tac_1.json' })
       vi.advanceTimersByTime(250)
       await Promise.resolve()
       await Promise.resolve()

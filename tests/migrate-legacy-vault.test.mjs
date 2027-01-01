@@ -136,6 +136,10 @@ function createLegacyFixtureVault(password) {
   writeFileEnsureDir(path.join(vaultDir, 'notes', 'public.md'), '# Public Note\n')
 
   const legacyOrg = path.join(vaultDir, '.pi', 'piframe-extension-data', 'piframe-organizer')
+  writeFileEnsureDir(
+    path.join(legacyOrg, 'goals', 'Run-10K--sg_1.json'),
+    JSON.stringify({ id: 'sg_1', title: 'Run 10K' })
+  )
   writeFileEnsureDir(path.join(legacyOrg, 'tacticals', 'Public-Task--tac_pub1.json'), publicTactical)
   writeFileEnsureDir(
     path.join(legacyOrg, 'tacticals', 'Private-Task--tac_priv1.json.pifenc'),
@@ -159,10 +163,10 @@ function createLegacyFixtureVault(password) {
   }
 }
 
-function createVaultLockInstance(vaultPath) {
+function createVaultLockInstance(projectPath) {
   let layer = null
   const dispose = activateVaultLock({
-    vaultPath,
+    projectPath,
     registerFileLayer: (l) => {
       layer = l
       return () => {}
@@ -214,9 +218,9 @@ test('dry-run reports complete plan without modifying any file on disk', () => {
   }
 })
 
-test('full end-to-end migration converts .pifenc -> .vlock, moves organizer data -> organizer/, copies settings, and decrypts cleanly in VaultLockLayer (including after rename)', () => {
+test('full end-to-end migration converts .pifenc -> .vlock, moves organizer data -> organizer/ (renaming goals/tacticals and dropping activity.jsonl), copies settings, and decrypts cleanly in VaultLockLayer (including after rename)', () => {
   const password = 'correct-horse-battery-staple'
-  const { vaultDir, journalNote, binaryData, privateTactical, publicTactical, activityLog } =
+  const { vaultDir, journalNote, binaryData, privateTactical, publicTactical } =
     createLegacyFixtureVault(password)
   try {
     const report = migrateLegacyVault(vaultDir, { password })
@@ -254,7 +258,7 @@ test('full end-to-end migration converts .pifenc -> .vlock, moves organizer data
     const migratedVlockPaths = [
       path.join(vaultDir, 'journal', 'entry.md.vlock'),
       path.join(vaultDir, 'documents', 'scan.bin.vlock'),
-      path.join(vaultDir, 'organizer', 'tacticals', 'Private-Task--tac_priv1.json.vlock')
+      path.join(vaultDir, 'organizer', 'tactical-goals', 'Private-Task--tac_priv1.json.vlock')
     ]
     for (const filePath of migratedVlockPaths) {
       assert.equal(fs.existsSync(filePath), true, `Expected ${filePath}`)
@@ -262,18 +266,21 @@ test('full end-to-end migration converts .pifenc -> .vlock, moves organizer data
       assert.deepEqual(bytes.subarray(0, 8), VLOCK_MAGIC, `Expected VLOCK magic on ${filePath}`)
     }
 
-    // Public organizer files moved intact
+    // Public organizer files moved with renamed collection folders; activity.jsonl dropped
+    assert.equal(
+      fs.existsSync(path.join(vaultDir, 'organizer', 'strategic-goals', 'Run-10K--sg_1.json')),
+      true
+    )
     assert.equal(
       fs.readFileSync(
-        path.join(vaultDir, 'organizer', 'tacticals', 'Public-Task--tac_pub1.json'),
+        path.join(vaultDir, 'organizer', 'tactical-goals', 'Public-Task--tac_pub1.json'),
         'utf8'
       ),
       publicTactical
     )
-    assert.equal(
-      fs.readFileSync(path.join(vaultDir, 'organizer', 'activity.jsonl'), 'utf8'),
-      activityLog
-    )
+    assert.equal(fs.existsSync(path.join(vaultDir, 'organizer', 'goals')), false)
+    assert.equal(fs.existsSync(path.join(vaultDir, 'organizer', 'tacticals')), false)
+    assert.equal(fs.existsSync(path.join(vaultDir, 'organizer', 'activity.jsonl')), false)
 
     // Settings copied (preserving legacy settings file and keys)
     const copiedSettings = JSON.parse(
@@ -299,7 +306,7 @@ test('full end-to-end migration converts .pifenc -> .vlock, moves organizer data
         binaryData
       )
       assert.equal(
-        layer.readVaultPrivateText(vaultDir, 'organizer/tacticals/Private-Task--tac_priv1.json'),
+        layer.readVaultPrivateText(vaultDir, 'organizer/tactical-goals/Private-Task--tac_priv1.json'),
         privateTactical
       )
 
@@ -396,23 +403,29 @@ test('preflight refuses non-empty target organizerDir or pre-existing .vlock-vau
   }
 })
 
-test('CLI supports --password-stdin, custom --organizer-dir, skip flags, and rejects --password', () => {
+test('CLI supports --password-stdin, skip flags, and rejects --password and --organizer-dir', () => {
   const password = 'cli-test-password'
   const fixture1 = createLegacyFixtureVault(password)
   const fixture2 = createLegacyFixtureVault(password)
   try {
-    // Rejects --password flag explicitly
+    // Rejects --password and --organizer-dir flags explicitly
     assert.throws(() => {
       execFileSync(process.execPath, [CLI_PATH, fixture1.vaultDir, '--password', password], {
         encoding: 'utf8',
         stdio: ['pipe', 'pipe', 'pipe']
       })
     })
+    assert.throws(() => {
+      execFileSync(process.execPath, [CLI_PATH, fixture1.vaultDir, '--organizer-dir', 'planning'], {
+        encoding: 'utf8',
+        stdio: ['pipe', 'pipe', 'pipe']
+      })
+    })
 
-    // Full CLI run with --password-stdin and custom --organizer-dir
+    // Full CLI run with --password-stdin
     const out = execFileSync(
       process.execPath,
-      [CLI_PATH, fixture1.vaultDir, '--organizer-dir', 'planning/board', '--password-stdin'],
+      [CLI_PATH, fixture1.vaultDir, '--password-stdin'],
       {
         input: `${password}\n`,
         encoding: 'utf8'
@@ -423,9 +436,8 @@ test('CLI supports --password-stdin, custom --organizer-dir, skip flags, and rej
       fs.existsSync(
         path.join(
           fixture1.vaultDir,
-          'planning',
-          'board',
-          'tacticals',
+          'organizer',
+          'tactical-goals',
           'Private-Task--tac_priv1.json.vlock'
         )
       ),
@@ -442,7 +454,7 @@ test('CLI supports --password-stdin, custom --organizer-dir, skip flags, and rej
         'utf8'
       )
     )
-    assert.equal(settings.organizerDir, 'planning/board')
+    assert.equal('organizerDir' in settings, false)
 
     // Skip flags: --skip-lock --skip-organizer --skip-settings leaves vault untouched
     const before2 = listTree(fixture2.vaultDir)

@@ -50,12 +50,11 @@ describe('piframe-vault-organizer Pi extension (4 pure UI tools only)', () => {
 
       globalThis.__PIFRAME_ORGANIZER__ = {
         vaultPath: vaultDir,
-        getOrganizerDir: () => 'organizer',
         getActiveItem: () => ({
           kind: 'tactical',
-          id: 'tac_1',
+          id: 'tg_1',
           title: 'Ship v1',
-          filePath: 'organizer/tacticals/Ship v1--tac_1.json'
+          filePath: 'organizer/tactical-goals/Ship v1--tg_1.json'
         }),
         getHierarchySettings: () => ({ strategicGoalsEnabled: true, purposesEnabled: true }),
         notifyChanged: () => {}
@@ -64,15 +63,14 @@ describe('piframe-vault-organizer Pi extension (4 pure UI tools only)', () => {
       const res = await getActive.execute('call-1', {}, undefined, undefined, { cwd: vaultDir })
       expect(res.details?.active).toEqual({
         kind: 'tactical',
-        id: 'tac_1',
+        id: 'tg_1',
         title: 'Ship v1',
-        filePath: 'organizer/tacticals/Ship v1--tac_1.json'
+        filePath: 'organizer/tactical-goals/Ship v1--tg_1.json'
       })
 
       // When active item is private, bridge returns null -> tool returns active: null
       globalThis.__PIFRAME_ORGANIZER__ = {
         vaultPath: vaultDir,
-        getOrganizerDir: () => 'organizer',
         getActiveItem: () => null,
         getHierarchySettings: () => ({ strategicGoalsEnabled: true, purposesEnabled: true }),
         notifyChanged: () => {}
@@ -84,12 +82,12 @@ describe('piframe-vault-organizer Pi extension (4 pure UI tools only)', () => {
     }
   })
 
-  it('organizer_open_item refuses private .json.vlock items on disk and opens non-private items', async () => {
+  it('organizer_open_item refuses private .json.vlock items on disk and opens public .json items (even inside .vlock-private folders)', async () => {
     const vaultDir = mkdtempSync(path.join(os.tmpdir(), 'org-pi-open-'))
     try {
-      mkdirSync(path.join(vaultDir, 'organizer/tacticals'), { recursive: true })
-      writeFileSync(path.join(vaultDir, 'organizer/tacticals/Public--tac_pub.json'), '{"id":"tac_pub"}', 'utf8')
-      writeFileSync(path.join(vaultDir, 'organizer/tacticals/Secret--tac_priv.json.vlock'), Buffer.from([0x56, 0x4c]))
+      mkdirSync(path.join(vaultDir, 'organizer/tactical-goals'), { recursive: true })
+      writeFileSync(path.join(vaultDir, 'organizer/tactical-goals/Public--tg_pub.json'), '{"id":"tg_pub"}', 'utf8')
+      writeFileSync(path.join(vaultDir, 'organizer/tactical-goals/Secret--tg_priv.json.vlock'), Buffer.from([0x56, 0x4c]))
 
       const dispatched: Array<Record<string, unknown>> = []
       ;(globalThis as Record<string, unknown>).__PIFRAME__ = {
@@ -103,7 +101,6 @@ describe('piframe-vault-organizer Pi extension (4 pure UI tools only)', () => {
       }
       globalThis.__PIFRAME_ORGANIZER__ = {
         vaultPath: vaultDir,
-        getOrganizerDir: () => 'organizer',
         getActiveItem: () => null,
         getHierarchySettings: () => ({ strategicGoalsEnabled: true, purposesEnabled: true }),
         notifyChanged: () => {}
@@ -114,7 +111,7 @@ describe('piframe-vault-organizer Pi extension (4 pure UI tools only)', () => {
 
       const refused = await openTool.execute(
         'call-priv',
-        { entityType: 'tactical', id: 'tac_priv' },
+        { entityType: 'tactical', id: 'tg_priv' },
         undefined,
         undefined,
         { cwd: vaultDir }
@@ -124,7 +121,7 @@ describe('piframe-vault-organizer Pi extension (4 pure UI tools only)', () => {
 
       const ok = await openTool.execute(
         'call-pub',
-        { entityType: 'tactical', id: 'tac_pub' },
+        { entityType: 'tactical', id: 'tg_pub' },
         undefined,
         undefined,
         { cwd: vaultDir }
@@ -132,34 +129,45 @@ describe('piframe-vault-organizer Pi extension (4 pure UI tools only)', () => {
       expect(ok.isError).not.toBe(true)
       expect(dispatched).toHaveLength(1)
 
-      // Finding #5: organizer_open_item must refuse even a stray plaintext .json inside a .vlock-private folder
+      // Plaintext .json files inside a .vlock-private folder remain public and openable
       writeFileSync(
-        path.join(vaultDir, 'organizer/tacticals/.vlock-private'),
+        path.join(vaultDir, 'organizer/tactical-goals/.vlock-private'),
         JSON.stringify({ format: 'vlock-folder', version: 1 }),
         'utf8'
       )
-      const refusedSubtree = await openTool.execute(
+      const allowedPublicInPrivateFolder = await openTool.execute(
         'call-subtree',
-        { entityType: 'tactical', id: 'tac_pub' },
+        { entityType: 'tactical', id: 'tg_pub' },
         undefined,
         undefined,
         { cwd: vaultDir }
       )
-      expect(refusedSubtree.isError).toBe(true)
-      expect(dispatched).toHaveLength(1)
+      expect(allowedPublicInPrivateFolder.isError).not.toBe(true)
+      expect(dispatched).toHaveLength(2)
+
+      // Locked .json.vlock items remain refused
+      const stillRefused = await openTool.execute(
+        'call-priv-2',
+        { entityType: 'tactical', id: 'tg_priv' },
+        undefined,
+        undefined,
+        { cwd: vaultDir }
+      )
+      expect(stillRefused.isError).toBe(true)
+      expect(dispatched).toHaveLength(2)
     } finally {
       rmSync(vaultDir, { recursive: true, force: true })
     }
   })
 
-  it('bundles vendored vault-organizer skill matching package.json manifest (0.2.0 / apiVersion 2)', () => {
+  it('bundles vendored vault-organizer skill matching package.json manifest (0.3.0 / apiVersion 2)', () => {
     const pkg = JSON.parse(readFileSync(path.join(EXT_ROOT, 'package.json'), 'utf8')) as {
       version?: string
       files?: string[]
       pi?: { skills?: string[] }
       piframe?: { apiVersion?: number }
     }
-    expect(pkg.version).toBe('0.2.0')
+    expect(pkg.version).toBe('0.3.0')
     expect(pkg.piframe?.apiVersion).toBe(2)
     expect(pkg.files).toContain('skills/')
     expect(pkg.pi?.skills).toContain('./skills')

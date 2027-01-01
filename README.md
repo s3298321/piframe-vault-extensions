@@ -7,16 +7,16 @@ Both extensions are self-contained npm packages that bundle the corresponding `v
 ## Extensions
 
 ### [`piframe-vault-lock`](./extensions/piframe-vault-lock)
-Local post-quantum file & folder encryption for `piframe` implementing the open **Vault Lock v1** format (`scrypt` + `HKDF-SHA-512` + `AES-256-GCM`, `.vlock`, `.vlock-vault`, recursive `.vlock-private`).
+Local post-quantum file & folder encryption for `piframe` implementing the open **Vault Lock v1** format (`scrypt` + `HKDF-SHA-512` + `AES-256-GCM`, `.vlock`, `.vlock-vault`, `.vlock-private`).
 - Decrypts strictly in Electron Main memory with zero disk cache and **zero Pi tools** (only `/vault-lock-status`).
+- `.vlock-private` folders default new files to `.vlock` (and act as a shortcut to recursively lock existing files), while still allowing individual files inside to be permanently made public (non-`.vlock`).
 - Exposes the `'vault.privacy'` cross-extension service on normal project-relative paths (blocking `.pi/` and `.piframe/`).
 - Bundles the vendored `vault-lock` skill (`skills/vault-lock/`).
 
 ### [`piframe-vault-organizer`](./extensions/piframe-vault-organizer)
-Visual Purpose → Strategic Goal → Tactical Goal workspace for `piframe` managing plain JSON (and optional `.json.vlock`) files under a configurable vault folder (default `organizer/`).
-- Pointer-only **Storage Folder** setting (`organizerDir`, default `organizer`) in **Settings → Organizer**.
+Visual Purpose → Strategic Goal → Tactical Goal workspace for `piframe` managing plain JSON (and optional `.json.vlock`) files under `<vault>/organizer/` (`purposes/`, `strategic-goals/`, `tactical-goals/`).
 - Live workspace updates via `ctx.project.watch` when external agents edit files on disk, with non-destructive conflict protection for unsaved modal edits.
-- Folder-level `.vlock-private` awareness (forces `.json.vlock` and suppresses plaintext `activity.jsonl` inside private subtrees).
+- `.vlock-private` folder awareness (defaults new items to `.json.vlock`, while allowing individual items inside to be permanently made public).
 - Registers **only 4 pure UI awareness/navigation Pi tools** (`organizer_get_active_item`, `organizer_open_item`, `organizer_close_item`, `organizer_set_filters`) — zero domain CRUD tools, leaving file edits to standard agent tools guided by the vendored `vault-organizer` skill (`skills/vault-organizer/`).
 
 ## Installing in `piframe` / `pi`
@@ -52,9 +52,8 @@ node scripts/migrate-legacy-vault.mjs /path/to/vault --dry-run
 node scripts/migrate-legacy-vault.mjs /path/to/vault
 
 # Optional flags:
-#   --organizer-dir <dir>  Custom vault-relative target folder (default: organizer)
 #   --skip-lock            Skip .pifenc -> .vlock conversion
-#   --skip-organizer       Skip moving legacy organizer data
+#   --skip-organizer       Skip moving legacy organizer data -> organizer/
 #   --skip-settings        Skip copying piframe-organizer.json -> piframe-vault-organizer.json
 #   --password-stdin       Read existing password from stdin (for automation; --password is refused)
 ```
@@ -63,9 +62,9 @@ All `.vlock*` outputs are staged and verified in memory before any legacy `.pife
 
 ## Compatibility & Publish Order
 
-These `0.2.0` packages target `piframe` host **`apiVersion: 2`** (`ctx.project`, `ctx.projectPath`, `ProjectTreeNode`, `ProjectFileLayerRegistration`, `onProjectClosed`, `globalThis.__PIFRAME__.getProjectPath()`) and depend on **`@piframe/ui@^0.2.0`**, **`@piframe/navigation@^0.2.0`**, and **`@piframe/activity-log@^0.2.0`** as `devDependencies`.
+These `0.3.0` packages target `piframe` host **`apiVersion: 2`** (`ctx.project`, `ctx.projectPath`, `ProjectTreeNode`, `ProjectFileLayerRegistration`, `onProjectClosed`, `globalThis.__PIFRAME__.getProjectPath()`) and depend on **`@piframe/ui@^0.2.0`** and **`@piframe/navigation@^0.2.0`** as `devDependencies`.
 
-Publish `@piframe/{ui,navigation,activity-log}@0.2.0` from `piframe` before running `npm ci` in `piframe-vault-extensions` CI or publishing `piframe-vault-lock@0.2.0` and `piframe-vault-organizer@0.2.0`.
+Publish `@piframe/{ui,navigation}@0.2.0` from `piframe` before running `npm ci` in `piframe-vault-extensions` CI or publishing `piframe-vault-lock@0.3.0` and `piframe-vault-organizer@0.3.0`.
 
 ## Development & Verification
 

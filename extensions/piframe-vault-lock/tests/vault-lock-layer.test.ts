@@ -75,7 +75,7 @@ describe('VaultLockLayer (.vlock v1)', () => {
     expect(existsSync(path.join(vaultDir, 'moved.md.vlock'))).toBe(false)
   })
 
-  it('enforces recursive .vlock-private protection, blocks descendant unprotect, and encrypts stray plaintext on write', async () => {
+  it('treats .vlock-private as default-private for new files while allowing public files inside and per-file unprotect', async () => {
     layer.setupPassword(vaultDir, 'vault-pass')
     mkdirSync(path.join(vaultDir, 'journal/2027'), { recursive: true })
     writeFileSync(
@@ -83,19 +83,27 @@ describe('VaultLockLayer (.vlock v1)', () => {
       JSON.stringify({ format: 'vlock-folder', version: 1 }),
       'utf8'
     )
-    // Simulate a nested folder without its own marker containing a stray plaintext file
-    writeFileSync(path.join(vaultDir, 'journal/2027/stray.md'), 'draft entry', 'utf8')
+    // A public (plaintext) file coexisting inside a .vlock-private subtree
+    writeFileSync(path.join(vaultDir, 'journal/2027/public.md'), 'public note', 'utf8')
 
-    // Ancestor detection treats both 2027 and stray.md as protected
+    // Folders inherit default-private, while existing plaintext files remain public (not protected)
     expect(layer.isProtectedPath(vaultDir, 'journal/2027')).toBe(true)
-    expect(layer.isProtectedPath(vaultDir, 'journal/2027/stray.md')).toBe(true)
+    expect(layer.isProtectedPath(vaultDir, 'journal/2027/public.md')).toBe(false)
 
-    // transformTree propagates parentPrivate recursively and badges stray plaintext
+    // Creating a new file inside a .vlock-private subtree encrypts it by default
+    const created = layer.createFile(vaultDir, 'journal/2027', 'secret.md', 'private entry')
+    expect(created?.protected).toBe(true)
+    expect(created?.badge).toBe('lock')
+    expect(existsSync(path.join(vaultDir, 'journal/2027/secret.md.vlock'))).toBe(true)
+    expect(layer.isProtectedPath(vaultDir, 'journal/2027/secret.md')).toBe(true)
+
+    // transformTree badges private folders and .vlock files, but NOT plaintext public files inside
     const rawTree: ProjectTreeNode[] = [
       makeTreeNode('journal', 'folder', [
         makeTreeNode(`journal/${FOLDER_MARKER_FILE}`, 'file'),
         makeTreeNode('journal/2027', 'folder', [
-          makeTreeNode('journal/2027/stray.md', 'file')
+          makeTreeNode('journal/2027/public.md', 'file'),
+          makeTreeNode('journal/2027/secret.md.vlock', 'file')
         ])
       ])
     ]
@@ -104,27 +112,34 @@ describe('VaultLockLayer (.vlock v1)', () => {
     expect(transformed[0]?.badge).toBe('lock')
     const nestedFolder = transformed[0]?.children?.[0]
     expect(nestedFolder?.protected).toBe(true)
-    expect(nestedFolder?.children?.[0]?.protected).toBe(true)
-    expect(nestedFolder?.children?.[0]?.badge).toBe('lock')
+    const publicNode = nestedFolder?.children?.find((c) => c.name === 'public.md')
+    const secretNode = nestedFolder?.children?.find((c) => c.name === 'secret.md')
+    expect(publicNode?.protected).toBeUndefined()
+    expect(publicNode?.badge).toBeUndefined()
+    expect(secretNode?.protected).toBe(true)
+    expect(secretNode?.badge).toBe('lock')
 
-    // Writing stray plaintext through VaultLockLayer encrypts it to .vlock and removes stray plaintext
-    const writeRes = layer.writeText(vaultDir, 'journal/2027/stray.md', 'updated secret')
-    expect(writeRes?.status).toBe('ok')
-    expect(existsSync(path.join(vaultDir, 'journal/2027/stray.md'))).toBe(false)
-    expect(existsSync(path.join(vaultDir, 'journal/2027/stray.md.vlock'))).toBe(true)
-    expect(layer.readText(vaultDir, 'journal/2027/stray.md')?.content).toBe('updated secret')
+    // Saving an existing plaintext file inside a private folder does NOT re-encrypt it
+    expect(layer.writeText(vaultDir, 'journal/2027/public.md', 'updated public')).toBeNull()
+    expect(existsSync(path.join(vaultDir, 'journal/2027/public.md.vlock'))).toBe(false)
 
-    // Descendant "Make Non-Private" and "Make Folder Non-Private" are BLOCKED while ancestor journal/ is private
+    // Writing a brand-new file inside a private folder encrypts it by default
+    const newWriteRes = layer.writeText(vaultDir, 'journal/2027/new-secret.md', 'brand new secret')
+    expect(newWriteRes?.status).toBe('ok')
+    expect(existsSync(path.join(vaultDir, 'journal/2027/new-secret.md.vlock'))).toBe(true)
+
+    // Permanently making an individual locked file public inside a private folder SUCCEEDS
     const fileUnprotect = await layer.runContextAction(
       vaultDir,
       ACTION_MAKE_PUBLIC,
-      'journal/2027/stray.md'
+      'journal/2027/secret.md'
     )
-    expect(fileUnprotect.status).toBe('error')
-    if (fileUnprotect.status === 'error') {
-      expect(fileUnprotect.message).toMatch(/journal/i)
-    }
+    expect(fileUnprotect).toEqual({ status: 'ok' })
+    expect(existsSync(path.join(vaultDir, 'journal/2027/secret.md.vlock'))).toBe(false)
+    expect(readFileSync(path.join(vaultDir, 'journal/2027/secret.md'), 'utf8')).toBe('private entry')
+    expect(layer.isProtectedPath(vaultDir, 'journal/2027/secret.md')).toBe(false)
 
+    // Folder-level unprotect on a nested folder still asks to unprotect the parent private folder first
     const folderUnprotect = await layer.runContextAction(
       vaultDir,
       ACTION_MAKE_FOLDER_PUBLIC,
@@ -135,14 +150,14 @@ describe('VaultLockLayer (.vlock v1)', () => {
       expect(folderUnprotect.message).toMatch(/journal/i)
     }
 
-    // Unprotecting the top-level private folder `journal` succeeds
+    // Unprotecting the top-level private folder `journal` decrypts remaining .vlock files and removes marker
     const rootUnprotect = await layer.runContextAction(
       vaultDir,
       ACTION_MAKE_FOLDER_PUBLIC,
       'journal'
     )
     expect(rootUnprotect).toEqual({ status: 'ok' })
-    expect(readFileSync(path.join(vaultDir, 'journal/2027/stray.md'), 'utf8')).toBe('updated secret')
+    expect(readFileSync(path.join(vaultDir, 'journal/2027/new-secret.md'), 'utf8')).toBe('brand new secret')
   })
 
   it('exposes vault.privacy service for normal project paths while blocking .pi/ and .piframe/', async () => {
@@ -176,20 +191,20 @@ describe('VaultLockLayer (.vlock v1)', () => {
       const privacy = services.get(SERVICE_VAULT_PRIVACY)!
       expect(privacy).toBeDefined()
 
-      // Normal project path works (e.g. organizer/tacticals/Task--t1.json)
-      const rel = 'organizer/tacticals/Task--t1.json'
-      mkdirSync(path.join(vaultDir, 'organizer/tacticals'), { recursive: true })
-      writeFileSync(path.join(vaultDir, rel), '{"id":"t1"}\n', 'utf8')
+      // Normal project path works (e.g. organizer/tactical-goals/Task--tg_1.json)
+      const rel = 'organizer/tactical-goals/Task--tg_1.json'
+      mkdirSync(path.join(vaultDir, 'organizer/tactical-goals'), { recursive: true })
+      writeFileSync(path.join(vaultDir, rel), '{"id":"tg_1"}\n', 'utf8')
 
       const made = (await privacy.makeFilePrivate({ path: rel })) as { encryptedRelPath: string }
       expect(made.encryptedRelPath).toBe(`${rel}.vlock`)
       expect(await privacy.isPrivateFile({ path: rel })).toBe(true)
-      expect(await privacy.readPrivateText({ path: rel })).toBe('{"id":"t1"}\n')
+      expect(await privacy.readPrivateText({ path: rel })).toBe('{"id":"tg_1"}\n')
 
-      await privacy.writePrivateText({ path: rel, content: '{"id":"t1","title":"Updated"}\n' })
-      expect(await privacy.readPrivateText({ path: rel })).toBe('{"id":"t1","title":"Updated"}\n')
+      await privacy.writePrivateText({ path: rel, content: '{"id":"tg_1","title":"Updated"}\n' })
+      expect(await privacy.readPrivateText({ path: rel })).toBe('{"id":"tg_1","title":"Updated"}\n')
 
-      const renamedRel = 'organizer/tacticals/Updated--t1.json'
+      const renamedRel = 'organizer/tactical-goals/Updated--tg_1.json'
       await privacy.renamePrivateFile({ oldPath: rel, newPath: renamedRel })
       expect(existsSync(path.join(vaultDir, `${renamedRel}.vlock`))).toBe(true)
 
@@ -321,11 +336,11 @@ describe('VaultLockLayer (.vlock v1)', () => {
     )
   })
 
-  it('implements onProjectClosed() to wipe unlocked key and targets apiVersion 2 / 0.2.0', () => {
+  it('implements onProjectClosed() to wipe unlocked key and targets apiVersion 2 / 0.3.0', () => {
     const pkg = JSON.parse(
       readFileSync(path.resolve(import.meta.dirname, '..', 'package.json'), 'utf8')
     ) as { version?: string; piframe?: { apiVersion?: number } }
-    expect(pkg.version).toBe('0.2.0')
+    expect(pkg.version).toBe('0.3.0')
     expect(pkg.piframe?.apiVersion).toBe(2)
 
     layer.setupPassword(vaultDir, 'pw-1234')

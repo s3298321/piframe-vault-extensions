@@ -2,7 +2,8 @@
 
 **Target repository:** `/Users/sergeikravtsov/Documents/dev/piframe-vault-extensions` (`git@github.com:s3298321/piframe-vault-extensions.git`)  
 **Prerequisite alignment in `vault-skills`:** Rename default folder `planner/` → `organizer/` (and `--planner-dir` → `--organizer-dir`, `validate-planner.mjs` → `validate-organizer.mjs`) on `feat/vault-skills` in `/Users/sergeikravtsov/Documents/dev/vault-skills` so both repos share the exact `organizer/` default before skills are vendored.  
-**Scope:** Project 2 of 3 in the vault / piframe decoupling architecture (follows Project 1: `vault-skills`; precedes Project 3: `piframe` project-first cleanup & removal of legacy `piframe-organizer` / `piframe-private`).
+**Scope:** Project 2 of 3 in the vault / piframe decoupling architecture (follows Project 1: `vault-skills`; precedes Project 3: `piframe` project-first cleanup & removal of legacy `piframe-organizer` / `piframe-private`).  
+*(Amendment: aligned with `vault-skills` — fixed organizer path at `organizer/` removing `organizerDir` / `--organizer-dir`, renamed `goals/` → `strategic-goals/` and `tacticals/` → `tactical-goals/`, removed `activity.jsonl` and `@piframe/activity-log`, and updated `.vlock-private` to default-private folder semantics allowing individual files inside private folders to remain or be made permanently public.)*
 
 ---
 
