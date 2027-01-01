@@ -1,0 +1,16 @@
+{
+  "name": "piframe-vault-extensions",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "extensions/*"
+  ],
+  "scripts": {
+    "sync-skills": "node scripts/sync-skills.mjs",
+    "sync-skills:check": "node scripts/sync-skills.mjs --check",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test:scripts": "node --test tests/*.test.mjs",
+    "test": "npm run test:scripts && npm run test --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present"
+  }
+}
