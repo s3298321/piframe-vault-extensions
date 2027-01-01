@@ -1,0 +1,74 @@
+{
+  "name": "piframe-vault-lock",
+  "version": "0.1.0",
+  "description": "Post-quantum encrypted vault files and folders (.vlock) implementing the Vault Lock v1 specification for piframe",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://github.com/s3298321/piframe-vault-extensions",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/s3298321/piframe-vault-extensions.git",
+    "directory": "extensions/piframe-vault-lock"
+  },
+  "bugs": {
+    "url": "https://github.com/s3298321/piframe-vault-extensions/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "index.ts",
+    "dist/piframe/",
+    "resources/",
+    "skills/",
+    "dev-fixtures/",
+    "README.md"
+  ],
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "skills": [
+      "./skills"
+    ]
+  },
+  "piframe": {
+    "apiVersion": 1,
+    "topics": [
+      "Office",
+      "Planning",
+      "Writing",
+      "Research",
+      "Analysis"
+    ],
+    "main": "./dist/piframe/main.mjs",
+    "fileLayer": {
+      "id": "vault-lock",
+      "label": "Vault Lock",
+      "promptEntry": "./dist/piframe/prompt.mjs"
+    },
+    "settingsTabs": [
+      {
+        "id": "vault-lock",
+        "label": "Vault Lock",
+        "icon": "./resources/lock-icon.svg",
+        "entry": "./dist/piframe/settings.mjs"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "vite build && vite build --config vite.settings.config.ts && vite build --config vite.main.config.ts",
+    "prepack": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@piframe/ui": "^0.1.5",
+    "@types/node": "^22.20.0",
+    "jsdom": "^31.3.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
