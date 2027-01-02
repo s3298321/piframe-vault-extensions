@@ -20,6 +20,7 @@ import {
   SETTING_STRATEGIC_GOALS_ENABLED,
   type AddAssociationInput,
   type AddTacticalActionInput,
+  type AddTacticalRoutineInput,
   type AssociationRepertoireItem,
   type AssociationSourceDescriptor,
   type OrganizerActiveItem,
@@ -34,6 +35,7 @@ import {
   type UpdatePurposeInput,
   type UpdateTacticalActionInput,
   type UpdateTacticalInput,
+  type UpdateTacticalRoutineInput,
   type ProjectTreeNode,
   type WorkspaceExtensionContext
 } from '../shared/types'
@@ -1203,6 +1205,15 @@ export function OrganizerApp({ ctx }: OrganizerAppProps): JSX.Element {
           }
           onDeleteAction={(tacticalId, actionId) =>
             runMutation(() => rpc.deleteAction(tacticalId, actionId))
+          }
+          onAddRoutine={(tacticalId, input: AddTacticalRoutineInput) =>
+            runMutation(() => rpc.addRoutine(tacticalId, input))
+          }
+          onUpdateRoutine={(tacticalId, routineId, patch: UpdateTacticalRoutineInput) =>
+            runMutation(() => rpc.updateRoutine(tacticalId, routineId, patch))
+          }
+          onDeleteRoutine={(tacticalId, routineId) =>
+            runMutation(() => rpc.deleteRoutine(tacticalId, routineId))
           }
           listAssociationSources={handleListAssociationSources}
           listAssociationRepertoire={handleListAssociationRepertoire}

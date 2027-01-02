@@ -1883,7 +1883,8 @@
 }
 
 .org-action-row.is-status-done .org-inline-text.org-action-label,
-.org-action-row.is-status-cancelled .org-inline-text.org-action-label {
+.org-action-row.is-status-cancelled .org-inline-text.org-action-label,
+.org-action-row.is-status-stopped .org-inline-text.org-action-label {
   color: var(--muted);
   text-decoration: line-through;
 }

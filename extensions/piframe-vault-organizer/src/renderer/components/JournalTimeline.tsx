@@ -83,9 +83,11 @@ export interface JournalEditorProps {
   editingEntry: JournalEntry | null
   value: string
   saving: boolean
+  dirty?: boolean
   focusSignal?: number
   onChange: (next: string) => void
   onSaveNew: () => Promise<void> | void
+  onFlushSave?: () => Promise<void> | void
   onAskSelectionChange?: (offer: JournalAskSelectionOffer | null) => void
 }
 
@@ -93,9 +95,11 @@ export function JournalEditor({
   editingEntry,
   value,
   saving,
+  dirty = false,
   focusSignal = 0,
   onChange,
   onSaveNew,
+  onFlushSave,
   onAskSelectionChange
 }: JournalEditorProps): JSX.Element {
   const isEditing = editingEntry !== null
@@ -271,6 +275,11 @@ export function JournalEditor({
     if (!isEditing && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault()
       void onSaveNew()
+      return
+    }
+    if (isEditing && event.key.toLowerCase() === 's' && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault()
+      void onFlushSave?.()
     }
   }
 
@@ -282,7 +291,7 @@ export function JournalEditor({
             {isEditing ? formatJournalTimestamp(editingEntry.timestamp) : formatJournalDateHeading()}
           </span>
           <span className="org-journal-editor-mode">
-            {isEditing ? (saving ? 'Saving…' : 'Saved') : 'New entry'}
+            {isEditing ? (saving ? 'Saving…' : dirty ? 'Unsaved' : 'Saved') : 'New entry'}
           </span>
         </div>
       </div>

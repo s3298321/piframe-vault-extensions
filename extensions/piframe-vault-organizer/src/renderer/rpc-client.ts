@@ -2,6 +2,7 @@ import {
   EVENT_ORGANIZER_CHANGED,
   type AddAssociationInput,
   type AddTacticalActionInput,
+  type AddTacticalRoutineInput,
   type AssociationRepertoireItem,
   type AssociationSourceDescriptor,
   type CreateGoalInput,
@@ -19,10 +20,12 @@ import {
   type RemoveAssociationSelector,
   type TacticalAction,
   type TacticalAssociation,
+  type TacticalRoutine,
   type UpdateGoalInput,
   type UpdatePurposeInput,
   type UpdateTacticalActionInput,
-  type UpdateTacticalInput
+  type UpdateTacticalInput,
+  type UpdateTacticalRoutineInput
 } from '../shared/types'
 
 export interface OpenAssociationResult {
@@ -76,6 +79,13 @@ export interface OrganizerRpcClient {
     patch: UpdateTacticalActionInput
   ) => Promise<TacticalAction>
   deleteAction: (tacticalId: string, actionId: string) => Promise<{ deleted: boolean }>
+  addRoutine: (tacticalId: string, input: AddTacticalRoutineInput) => Promise<TacticalRoutine>
+  updateRoutine: (
+    tacticalId: string,
+    routineId: string,
+    patch: UpdateTacticalRoutineInput
+  ) => Promise<TacticalRoutine>
+  deleteRoutine: (tacticalId: string, routineId: string) => Promise<{ deleted: boolean }>
   setActiveItem: (item: OrganizerActiveItem | null) => Promise<OrganizerActiveItem | null>
   openAssociation: (association: {
     source: string
@@ -137,6 +147,12 @@ export function createOrganizerRpcClient(rpc: ExtensionRpcApi): OrganizerRpcClie
       rpc.call<TacticalAction>('organizer.updateAction', { tacticalId, actionId, ...patch }),
     deleteAction: (tacticalId, actionId) =>
       rpc.call<{ deleted: boolean }>('organizer.deleteAction', { tacticalId, actionId }),
+    addRoutine: (tacticalId, input) =>
+      rpc.call<TacticalRoutine>('organizer.addRoutine', { tacticalId, ...input }),
+    updateRoutine: (tacticalId, routineId, patch) =>
+      rpc.call<TacticalRoutine>('organizer.updateRoutine', { tacticalId, routineId, ...patch }),
+    deleteRoutine: (tacticalId, routineId) =>
+      rpc.call<{ deleted: boolean }>('organizer.deleteRoutine', { tacticalId, routineId }),
     setActiveItem: (item) => rpc.call<OrganizerActiveItem | null>('organizer.setActiveItem', item),
     openAssociation: (association) =>
       rpc.call<OpenAssociationResult>('organizer.openAssociation', association),

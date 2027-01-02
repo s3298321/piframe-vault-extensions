@@ -160,14 +160,14 @@ describe('piframe-vault-organizer Pi extension (4 pure UI tools only)', () => {
     }
   })
 
-  it('bundles vendored vault-organizer skill matching package.json manifest (0.3.1 / apiVersion 2)', () => {
+  it('bundles vendored vault-organizer skill matching package.json manifest (0.4.0 / apiVersion 2)', () => {
     const pkg = JSON.parse(readFileSync(path.join(EXT_ROOT, 'package.json'), 'utf8')) as {
       version?: string
       files?: string[]
       pi?: { skills?: string[] }
       piframe?: { apiVersion?: number }
     }
-    expect(pkg.version).toBe('0.3.1')
+    expect(pkg.version).toBe('0.4.0')
     expect(pkg.piframe?.apiVersion).toBe(2)
     expect(pkg.files).toContain('skills/')
     expect(pkg.pi?.skills).toContain('./skills')

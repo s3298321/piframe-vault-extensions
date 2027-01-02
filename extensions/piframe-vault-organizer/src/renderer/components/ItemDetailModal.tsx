@@ -14,6 +14,7 @@ import {
 import type {
   AddAssociationInput,
   AddTacticalActionInput,
+  AddTacticalRoutineInput,
   AssociationRepertoireItem,
   AssociationSourceDescriptor,
   ChatQuote,
@@ -30,7 +31,8 @@ import type {
   UpdateGoalInput,
   UpdatePurposeInput,
   UpdateTacticalActionInput,
-  UpdateTacticalInput
+  UpdateTacticalInput,
+  UpdateTacticalRoutineInput
 } from '../../shared/types'
 import { ActionsSection } from './ActionsSection'
 import { AssociationPicker } from './AssociationPicker'
@@ -41,8 +43,11 @@ import {
   type JournalAskSelectionOffer
 } from './JournalTimeline'
 import { KANBAN_COLUMNS } from './KanbanBoard'
+import { RoutinesSection } from './RoutinesSection'
 import { buildJournalAskQuote, clampAskPillPosition } from '../journal-ask-about'
 import { usePopupOriginMotion, type PopupOrigin } from '../popup-motion'
+
+export const JOURNAL_AUTOSAVE_DEBOUNCE_MS = 2000
 
 export interface ItemDetailModalProps {
   hostRef: RefObject<HTMLElement | null>
@@ -81,6 +86,13 @@ export interface ItemDetailModalProps {
     patch: UpdateTacticalActionInput
   ) => Promise<boolean | void>
   onDeleteAction: (tacticalId: string, actionId: string) => Promise<boolean | void>
+  onAddRoutine: (tacticalId: string, input: AddTacticalRoutineInput) => Promise<boolean | void>
+  onUpdateRoutine: (
+    tacticalId: string,
+    routineId: string,
+    patch: UpdateTacticalRoutineInput
+  ) => Promise<boolean | void>
+  onDeleteRoutine: (tacticalId: string, routineId: string) => Promise<boolean | void>
   listAssociationSources: () => Promise<AssociationSourceDescriptor[]>
   listAssociationRepertoire: (source: string) => Promise<AssociationRepertoireItem[]>
   onAssociationSourcesChanged?: (handler: () => void) => () => void
@@ -117,6 +129,9 @@ export function ItemDetailModal({
   onAddAction,
   onUpdateAction,
   onDeleteAction,
+  onAddRoutine,
+  onUpdateRoutine,
+  onDeleteRoutine,
   listAssociationSources,
   listAssociationRepertoire,
   onAssociationSourcesChanged,
@@ -130,6 +145,7 @@ export function ItemDetailModal({
   const [togglingPrivate, setTogglingPrivate] = useState(false)
   const [journalEditingId, setJournalEditingId] = useState<string | null>(null)
   const [journalEditDraft, setJournalEditDraft] = useState('')
+  const [journalSavedText, setJournalSavedText] = useState('')
   const [journalNewDraft, setJournalNewDraft] = useState('')
   const [journalSaving, setJournalSaving] = useState(false)
   const [journalFocusSignal, setJournalFocusSignal] = useState(0)
@@ -150,11 +166,13 @@ export function ItemDetailModal({
     openKey: openKey ?? `${activeItem.kind}:${activeItem.id}`
   })
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mountedRef = useRef(true)
   const activeItemRef = useRef(activeItem)
   activeItemRef.current = activeItem
   const journalEditIdRef = useRef<string | null>(null)
   const journalEditDraftRef = useRef('')
   const journalLastSavedRef = useRef('')
+  const journalSaveInFlightRef = useRef(0)
   const onUpdateJournalEntryRef = useRef(onUpdateJournalEntry)
   onUpdateJournalEntryRef.current = onUpdateJournalEntry
 
@@ -164,28 +182,6 @@ export function ItemDetailModal({
       autosaveTimerRef.current = null
     }
   }, [])
-
-  const flushJournalAutoSave = useCallback(async (): Promise<void> => {
-    clearAutosaveTimer()
-    const entryId = journalEditIdRef.current
-    if (!entryId) return
-    const trimmed = journalEditDraftRef.current.trim()
-    if (!trimmed || trimmed === journalLastSavedRef.current) return
-
-    const previousSaved = journalLastSavedRef.current
-    journalLastSavedRef.current = trimmed
-    setJournalSaving(true)
-    try {
-      const result = await onUpdateJournalEntryRef.current(activeItemRef.current, entryId, trimmed)
-      if (result === false) {
-        journalLastSavedRef.current = previousSaved
-      }
-    } catch {
-      journalLastSavedRef.current = previousSaved
-    } finally {
-      setJournalSaving(false)
-    }
-  }, [clearAutosaveTimer])
 
   const handleFieldEditingChange = useCallback((field: string, isEditing: boolean): void => {
     if (isEditing) {
@@ -199,12 +195,62 @@ export function ItemDetailModal({
     }
   }, [])
 
+  const flushJournalAutoSave = useCallback(async (): Promise<void> => {
+    clearAutosaveTimer()
+    const entryId = journalEditIdRef.current
+    if (!entryId) return
+    const trimmed = journalEditDraftRef.current.trim()
+    if (!trimmed || trimmed === journalLastSavedRef.current) {
+      if (trimmed && trimmed === journalLastSavedRef.current) {
+        handleFieldEditingChange('journal', false)
+      }
+      return
+    }
+
+    const previousSaved = journalLastSavedRef.current
+    journalLastSavedRef.current = trimmed
+    if (mountedRef.current) {
+      setJournalSavedText(trimmed)
+    }
+    handleFieldEditingChange('journal', false)
+    journalSaveInFlightRef.current += 1
+    if (mountedRef.current) {
+      setJournalSaving(true)
+    }
+    try {
+      const result = await onUpdateJournalEntryRef.current(activeItemRef.current, entryId, trimmed)
+      if (result === false) {
+        if (journalEditIdRef.current === entryId && journalLastSavedRef.current === trimmed) {
+          journalLastSavedRef.current = previousSaved
+          if (mountedRef.current) {
+            setJournalSavedText(previousSaved)
+          }
+          handleFieldEditingChange('journal', journalEditDraftRef.current.trim() !== previousSaved)
+        }
+      }
+    } catch {
+      if (journalEditIdRef.current === entryId && journalLastSavedRef.current === trimmed) {
+        journalLastSavedRef.current = previousSaved
+        if (mountedRef.current) {
+          setJournalSavedText(previousSaved)
+        }
+        handleFieldEditingChange('journal', journalEditDraftRef.current.trim() !== previousSaved)
+      }
+    } finally {
+      journalSaveInFlightRef.current = Math.max(0, journalSaveInFlightRef.current - 1)
+      if (mountedRef.current && journalSaveInFlightRef.current === 0) {
+        setJournalSaving(false)
+      }
+    }
+  }, [clearAutosaveTimer, handleFieldEditingChange])
+
+  const hasUnsavedExistingJournal =
+    journalEditingId !== null && journalEditDraft.trim() !== journalSavedText
+
   useEffect(() => {
     const hasUnsavedNewJournal = journalEditingId === null && journalNewDraft.trim().length > 0
-    const hasUnsavedExistingJournal =
-      journalEditingId !== null && journalEditDraft.trim() !== journalLastSavedRef.current
     handleFieldEditingChange('journal', hasUnsavedNewJournal || hasUnsavedExistingJournal)
-  }, [journalEditingId, journalNewDraft, journalEditDraft, handleFieldEditingChange])
+  }, [journalEditingId, journalNewDraft, hasUnsavedExistingJournal, handleFieldEditingChange])
 
   const requestClose = useCallback((): void => {
     if (isClosing) return
@@ -237,6 +283,7 @@ export function ItemDetailModal({
     setConfirmState(null)
     setJournalEditingId(null)
     setJournalEditDraft('')
+    setJournalSavedText('')
     setJournalNewDraft('')
     setJournalSaving(false)
     setJournalAskOffer(null)
@@ -253,7 +300,9 @@ export function ItemDetailModal({
   }, [isClosing, confirmState])
 
   useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
       clearAutosaveTimer()
     }
   }, [clearAutosaveTimer])
@@ -318,6 +367,7 @@ export function ItemDetailModal({
     journalLastSavedRef.current = entry.text.trim()
     setJournalEditingId(entry.id)
     setJournalEditDraft(entry.text)
+    setJournalSavedText(entry.text.trim())
   }
 
   const handleNewJournalEntry = (): void => {
@@ -327,6 +377,7 @@ export function ItemDetailModal({
     journalLastSavedRef.current = ''
     setJournalEditingId(null)
     setJournalEditDraft('')
+    setJournalSavedText('')
     setJournalNewDraft('')
     setJournalFocusSignal((n) => n + 1)
   }
@@ -338,7 +389,7 @@ export function ItemDetailModal({
       clearAutosaveTimer()
       autosaveTimerRef.current = setTimeout(() => {
         void flushJournalAutoSave()
-      }, 450)
+      }, JOURNAL_AUTOSAVE_DEBOUNCE_MS)
       return
     }
     setJournalNewDraft(next)
@@ -372,6 +423,7 @@ export function ItemDetailModal({
     if (res !== false && journalEditingId === entryId) {
       setJournalEditingId(null)
       setJournalEditDraft('')
+      setJournalSavedText('')
     }
     return res
   }
@@ -795,6 +847,16 @@ export function ItemDetailModal({
                   onUpdate={(actionId, patch) => onUpdateAction(tactical.id, actionId, patch)}
                   onDelete={(actionId) => onDeleteAction(tactical.id, actionId)}
                 />
+
+                <div className="org-left-divider" role="separator" />
+
+                <RoutinesSection
+                  key={`routines-section:${tactical.id}`}
+                  routines={tactical.routines ?? []}
+                  onAdd={(input) => onAddRoutine(tactical.id, input)}
+                  onUpdate={(routineId, patch) => onUpdateRoutine(tactical.id, routineId, patch)}
+                  onDelete={(routineId) => onDeleteRoutine(tactical.id, routineId)}
+                />
               </>
             )}
           </div>
@@ -805,9 +867,11 @@ export function ItemDetailModal({
               editingEntry={editingJournalEntry}
               value={editingJournalEntry ? journalEditDraft : journalNewDraft}
               saving={journalSaving}
+              dirty={hasUnsavedExistingJournal}
               focusSignal={journalFocusSignal}
               onChange={handleJournalEditorChange}
               onSaveNew={handleSaveNewJournal}
+              onFlushSave={flushJournalAutoSave}
               onAskSelectionChange={onAskAbout ? setJournalAskOffer : undefined}
             />
           </div>

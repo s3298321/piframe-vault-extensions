@@ -23,6 +23,7 @@ function makeTactical(overrides: Partial<OrganizerTactical> = {}): OrganizerTact
     status: 'active',
     associations: [],
     actions: [],
+    routines: [],
     journal: [],
     private: false,
     createdAt: '2027-01-01T08:00:00.000Z',
