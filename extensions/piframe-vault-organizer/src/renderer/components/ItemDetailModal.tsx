@@ -14,6 +14,7 @@ import {
 import type {
   AddAssociationInput,
   AddTacticalActionInput,
+  AddTacticalRoutineInput,
   AssociationRepertoireItem,
   AssociationSourceDescriptor,
   ChatQuote,
@@ -30,7 +31,8 @@ import type {
   UpdateGoalInput,
   UpdatePurposeInput,
   UpdateTacticalActionInput,
-  UpdateTacticalInput
+  UpdateTacticalInput,
+  UpdateTacticalRoutineInput
 } from '../../shared/types'
 import { ActionsSection } from './ActionsSection'
 import { AssociationPicker } from './AssociationPicker'
@@ -41,6 +43,7 @@ import {
   type JournalAskSelectionOffer
 } from './JournalTimeline'
 import { KANBAN_COLUMNS } from './KanbanBoard'
+import { RoutinesSection } from './RoutinesSection'
 import { buildJournalAskQuote, clampAskPillPosition } from '../journal-ask-about'
 import { usePopupOriginMotion, type PopupOrigin } from '../popup-motion'
 
@@ -81,6 +84,13 @@ export interface ItemDetailModalProps {
     patch: UpdateTacticalActionInput
   ) => Promise<boolean | void>
   onDeleteAction: (tacticalId: string, actionId: string) => Promise<boolean | void>
+  onAddRoutine: (tacticalId: string, input: AddTacticalRoutineInput) => Promise<boolean | void>
+  onUpdateRoutine: (
+    tacticalId: string,
+    routineId: string,
+    patch: UpdateTacticalRoutineInput
+  ) => Promise<boolean | void>
+  onDeleteRoutine: (tacticalId: string, routineId: string) => Promise<boolean | void>
   listAssociationSources: () => Promise<AssociationSourceDescriptor[]>
   listAssociationRepertoire: (source: string) => Promise<AssociationRepertoireItem[]>
   onAssociationSourcesChanged?: (handler: () => void) => () => void
@@ -117,6 +127,9 @@ export function ItemDetailModal({
   onAddAction,
   onUpdateAction,
   onDeleteAction,
+  onAddRoutine,
+  onUpdateRoutine,
+  onDeleteRoutine,
   listAssociationSources,
   listAssociationRepertoire,
   onAssociationSourcesChanged,
@@ -794,6 +807,16 @@ export function ItemDetailModal({
                   onAdd={(input) => onAddAction(tactical.id, input)}
                   onUpdate={(actionId, patch) => onUpdateAction(tactical.id, actionId, patch)}
                   onDelete={(actionId) => onDeleteAction(tactical.id, actionId)}
+                />
+
+                <div className="org-left-divider" role="separator" />
+
+                <RoutinesSection
+                  key={`routines-section:${tactical.id}`}
+                  routines={tactical.routines ?? []}
+                  onAdd={(input) => onAddRoutine(tactical.id, input)}
+                  onUpdate={(routineId, patch) => onUpdateRoutine(tactical.id, routineId, patch)}
+                  onDelete={(routineId) => onDeleteRoutine(tactical.id, routineId)}
                 />
               </>
             )}
