@@ -17,7 +17,7 @@ import type {
   TacticalState
 } from '../../shared/types'
 import { computeVisibleAssociationCount, getGoalColorIndex } from '../goal-colors'
-import { evaluateTacticalActionUrgency, urgencyLabel } from '../tactical-actions'
+import { evaluateTacticalStatusDot } from '../tactical-actions'
 
 export const KANBAN_COLUMNS: readonly { state: TacticalState; label: string }[] = [
   { state: 'requires_action', label: 'Requires action' },
@@ -353,7 +353,7 @@ function KanbanColumn({
         ) : (
           <>
             {visibleCards.map((tactical, index) => {
-              const actionUrgency = evaluateTacticalActionUrgency(tactical.actions, nowMs)
+              const statusDot = evaluateTacticalStatusDot(tactical.actions, tactical.routines, nowMs)
               return (
               <Fragment key={tactical.id}>
                 {dropInsertIndex === index && (
@@ -399,13 +399,13 @@ function KanbanColumn({
                         <Icon name="lock" size={12} />
                       </span>
                     )}
-                    {actionUrgency !== null && (
+                    {statusDot !== null && (
                       <span
                         className="org-card-action-dot"
-                        data-urgency={actionUrgency}
+                        data-urgency={statusDot.color}
                         role="img"
-                        aria-label={urgencyLabel(actionUrgency)}
-                        title={urgencyLabel(actionUrgency)}
+                        aria-label={statusDot.label}
+                        title={statusDot.label}
                       />
                     )}
                   </div>

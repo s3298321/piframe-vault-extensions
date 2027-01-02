@@ -1,11 +1,26 @@
-import type { TacticalAction, TacticalActionStatus } from '../shared/types'
+import type {
+  TacticalAction,
+  TacticalActionStatus,
+  TacticalRoutine,
+  TacticalRoutineStatus
+} from '../shared/types'
 
 export type TacticalActionUrgency = 'green' | 'yellow' | 'red'
+
+export interface TacticalStatusDot {
+  color: TacticalActionUrgency
+  label: string
+}
 
 export const ACTION_STATUS_OPTIONS: readonly { value: TacticalActionStatus; label: string }[] = [
   { value: 'planned', label: 'Planned' },
   { value: 'done', label: 'Done' },
   { value: 'cancelled', label: 'Cancelled' }
+] as const
+
+export const ROUTINE_STATUS_OPTIONS: readonly { value: TacticalRoutineStatus; label: string }[] = [
+  { value: 'ongoing', label: 'Ongoing' },
+  { value: 'stopped', label: 'Stopped' }
 ] as const
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -142,4 +157,30 @@ export function urgencyLabel(urgency: TacticalActionUrgency): string {
   if (urgency === 'red') return 'Planned action overdue'
   if (urgency === 'yellow') return 'Planned action due within 24 hours'
   return 'Planned action scheduled'
+}
+
+/**
+ * Evaluates the Kanban card status dot combining Actions and Routines:
+ * - Actions take precedence (`red` > `yellow` > `green`).
+ * - If no planned action sets a dot, any `ongoing` routine yields a `green` dot.
+ */
+export function evaluateTacticalStatusDot(
+  actions: readonly Pick<TacticalAction, 'dueAt' | 'status'>[] | undefined,
+  routines: readonly (Pick<TacticalRoutine, 'status'> & { endDate?: string | null })[] | undefined,
+  nowMs: number = Date.now()
+): TacticalStatusDot | null {
+  const actionUrgency = evaluateTacticalActionUrgency(actions, nowMs)
+  if (actionUrgency !== null) {
+    return {
+      color: actionUrgency,
+      label: urgencyLabel(actionUrgency)
+    }
+  }
+  if (routines?.some((routine) => routine.status === 'ongoing')) {
+    return {
+      color: 'green',
+      label: 'Ongoing routine'
+    }
+  }
+  return null
 }
