@@ -23,12 +23,21 @@ function makeFixture() {
   writeFileSync(path.join(sourceDir, 'skills/vault-organizer/SKILL.md'), '# vault-organizer\n', 'utf8')
   writeFileSync(path.join(sourceDir, 'skills/vault-organizer/scripts/init-vault.mjs'), 'export {}\n', 'utf8')
 
+  mkdirSync(path.join(sourceDir, 'skills/vault-micro-apps/scripts'), { recursive: true })
+  writeFileSync(path.join(sourceDir, 'skills/vault-micro-apps/SKILL.md'), '# vault-micro-apps\n', 'utf8')
+  writeFileSync(
+    path.join(sourceDir, 'skills/vault-micro-apps/scripts/vault-micro-app-server.mjs'),
+    'export function createVaultMicroAppServer() {}\n',
+    'utf8'
+  )
+
   mkdirSync(path.join(targetRepo, 'extensions/piframe-vault-lock'), { recursive: true })
   mkdirSync(path.join(targetRepo, 'extensions/piframe-vault-organizer'), { recursive: true })
+  mkdirSync(path.join(targetRepo, 'extensions/piframe-vault-micro-apps'), { recursive: true })
   return { root, sourceDir, targetRepo }
 }
 
-test('syncSkills copies vault-lock and vault-organizer cleanly and removes stale extra files', () => {
+test('syncSkills copies vault-lock, vault-organizer, and vault-micro-apps cleanly and removes stale extra files', () => {
   const { root, sourceDir, targetRepo } = makeFixture()
   try {
     const res1 = syncSkills({ sourceDir, repoRoot: targetRepo, check: false })
@@ -40,6 +49,16 @@ test('syncSkills copies vault-lock and vault-organizer cleanly and removes stale
     assert.equal(
       readFileSync(path.join(targetRepo, 'extensions/piframe-vault-organizer/skills/vault-organizer/scripts/init-vault.mjs'), 'utf8'),
       'export {}\n'
+    )
+    assert.equal(
+      readFileSync(
+        path.join(
+          targetRepo,
+          'extensions/piframe-vault-micro-apps/skills/vault-micro-apps/scripts/vault-micro-app-server.mjs'
+        ),
+        'utf8'
+      ),
+      'export function createVaultMicroAppServer() {}\n'
     )
 
     // Add a stale file that does not exist upstream
@@ -67,9 +86,15 @@ test('syncSkills --check passes when identical and fails listing drifted or extr
     // Drift one file
     const targetSkill = path.join(targetRepo, 'extensions/piframe-vault-organizer/skills/vault-organizer/SKILL.md')
     writeFileSync(targetSkill, '# drifted\n', 'utf8')
+    const targetMicroApps = path.join(
+      targetRepo,
+      'extensions/piframe-vault-micro-apps/skills/vault-micro-apps/scripts/vault-micro-app-server.mjs'
+    )
+    writeFileSync(targetMicroApps, '// drifted\n', 'utf8')
     const drifted = syncSkills({ sourceDir, repoRoot: targetRepo, check: true })
     assert.equal(drifted.ok, false)
     assert.ok(drifted.diffs.some((d) => d.includes('vault-organizer/SKILL.md')))
+    assert.ok(drifted.diffs.some((d) => d.includes('vault-micro-apps/scripts/vault-micro-app-server.mjs')))
 
     // Verify CLI exit codes
     const cliFail = spawnSync(
