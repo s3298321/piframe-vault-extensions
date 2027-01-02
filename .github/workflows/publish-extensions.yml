@@ -1,4 +1,4 @@
-# Verifies and publishes piframe-vault-lock, piframe-vault-organizer, and piframe-vault-micro-apps to npm.
+# Verifies and publishes piframe-vault-lock and piframe-vault-organizer to npm.
 #
 # - Pull requests run full typecheck, tests, root CLI tests, and production builds.
 # - Pushes to main check each extension's version against npm and publish only
@@ -67,7 +67,6 @@ jobs:
         run: |
           npm pack --workspace=extensions/piframe-vault-lock --dry-run
           npm pack --workspace=extensions/piframe-vault-organizer --dry-run
-          npm pack --workspace=extensions/piframe-vault-micro-apps --dry-run
 
       - name: Configure npm authentication
         if: github.event_name != 'pull_request'
@@ -87,7 +86,7 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          for ext_dir in extensions/piframe-vault-lock extensions/piframe-vault-organizer extensions/piframe-vault-micro-apps; do
+          for ext_dir in extensions/piframe-vault-lock extensions/piframe-vault-organizer; do
             pkg_name="$(node -p "require('./${ext_dir}/package.json').name")"
             pkg_version="$(node -p "require('./${ext_dir}/package.json').version")"
             if npm view "${pkg_name}@${pkg_version}" version >/dev/null 2>&1; then

@@ -2,7 +2,7 @@
 
 Standalone [`piframe`](https://github.com/s3298321/piframe) extensions built on top of [`vault-skills`](https://github.com/s3298321/vault-skills).
 
-All extensions are self-contained npm packages that bundle their corresponding `vault-skills` skill (`vault-lock`, `vault-organizer`, and `vault-micro-apps`) so installing them in `piframe` or `pi` works out of the box, while keeping all vault files and specs 100% harness-agnostic.
+All extensions are self-contained npm packages that bundle their corresponding `vault-skills` skill (`vault-lock` and `vault-organizer`) so installing them in `piframe` or `pi` works out of the box, while keeping all vault files and specs 100% harness-agnostic.
 
 ## Extensions
 
@@ -19,13 +19,6 @@ Visual Purpose → Strategic Goal → Tactical Goal workspace for `piframe` mana
 - `.vlock-private` folder awareness (defaults new items to `.json.vlock`, while allowing individual items inside to be permanently made public).
 - Registers **only 4 pure UI awareness/navigation Pi tools** (`organizer_get_active_item`, `organizer_open_item`, `organizer_close_item`, `organizer_set_filters`) — zero domain CRUD tools, leaving file edits to standard agent tools guided by the vendored `vault-organizer` skill (`skills/vault-organizer/`).
 
-### [`piframe-vault-micro-apps`](./extensions/piframe-vault-micro-apps)
-Localhost server manager and **Vault Micro-App Protocol v1** runtime for interactive HTML/JS micro-apps in `piframe`, importing the exact vendored `vault-micro-app-server.mjs` engine from `vault-skills`.
-- Per-app `127.0.0.1:<port>` origin isolation with single-use launch tokens, port-qualified `HttpOnly; SameSite=Strict` cookies, `X-Micro-App: 1` header guards, offline-only default CSP, and strict `.vlock` / `.vlock-private` / dotfile / `.pi` / `.piframe` path-jail enforcement.
-- File-tree context actions (**Run Micro-App in Browser**, **Stop Micro-App**) and **Settings → Vault Micro-Apps** management UI (`deterministicPorts`, `maxFileMb`, `allowNetwork` security ceiling, live running app list, **Open**, **Copy Launch URL**, **Restart**, **Stop**, **Stop All**).
-- Exposes the `'vault.micro-apps'` cross-extension service (`getStatus`, `list`, `mount`, `createLaunchUrl`, `unmount`, `unmountAll`) for future browser extensions without modifying `piframe` core.
-- Registers **zero server-launch Pi tools** (only `/vault-micro-apps`) and bundles the vendored `vault-micro-apps` skill (`skills/vault-micro-apps/`).
-
 ## Installing in `piframe` / `pi`
 
 Install from npm (or from a local checkout path in **Settings → Extensions**):
@@ -33,12 +26,11 @@ Install from npm (or from a local checkout path in **Settings → Extensions**):
 ```bash
 pi install npm:piframe-vault-lock
 pi install npm:piframe-vault-organizer
-pi install npm:piframe-vault-micro-apps
 ```
 
 ## Syncing Upstream Skills from `vault-skills`
 
-The vendored skill folders (`extensions/piframe-vault-lock/skills/vault-lock/`, `extensions/piframe-vault-organizer/skills/vault-organizer/`, and `extensions/piframe-vault-micro-apps/skills/vault-micro-apps/`) are mirrored from `vault-skills`:
+The vendored skill folders (`extensions/piframe-vault-lock/skills/vault-lock/` and `extensions/piframe-vault-organizer/skills/vault-organizer/`) are mirrored from `vault-skills`:
 
 ```bash
 # Sync from ../vault-skills (or override with --source / VAULT_SKILLS_DIR)

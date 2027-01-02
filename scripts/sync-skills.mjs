@@ -31,11 +31,6 @@ export const SKILL_MAPPINGS = [
     skillName: 'vault-organizer',
     sourceRel: 'skills/vault-organizer',
     destRel: 'extensions/piframe-vault-organizer/skills/vault-organizer'
-  },
-  {
-    skillName: 'vault-micro-apps',
-    sourceRel: 'skills/vault-micro-apps',
-    destRel: 'extensions/piframe-vault-micro-apps/skills/vault-micro-apps'
   }
 ]
 
