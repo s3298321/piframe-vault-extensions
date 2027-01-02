@@ -275,6 +275,18 @@ export interface TacticalAction {
   updatedAt: string
 }
 
+export type TacticalRoutineStatus = 'ongoing' | 'stopped'
+
+export interface TacticalRoutine {
+  id: string
+  label: string
+  /** null or date-only 'YYYY-MM-DD' */
+  endDate: string | null
+  status: TacticalRoutineStatus
+  createdAt: string
+  updatedAt: string
+}
+
 export type OrganizerEntityStatus = 'active' | 'archived'
 export type StrategicGoalStatus = OrganizerEntityStatus
 
@@ -342,6 +354,7 @@ export interface OrganizerTactical {
   status: OrganizerEntityStatus
   associations: TacticalAssociation[]
   actions: TacticalAction[]
+  routines: TacticalRoutine[]
   journal: JournalEntry[]
   private: boolean
   createdAt: string
@@ -468,6 +481,18 @@ export interface UpdateTacticalActionInput {
   label?: string
   dueAt?: string | null
   status?: TacticalActionStatus
+}
+
+export interface AddTacticalRoutineInput {
+  label: string
+  endDate?: string | null
+  status?: TacticalRoutineStatus
+}
+
+export interface UpdateTacticalRoutineInput {
+  label?: string
+  endDate?: string | null
+  status?: TacticalRoutineStatus
 }
 
 export interface SourceAssociationMatch {

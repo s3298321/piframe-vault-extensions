@@ -234,6 +234,7 @@ function makeTactical(overrides: Partial<OrganizerTactical> = {}): OrganizerTact
     status: 'active',
     associations: [],
     actions: [],
+    routines: [],
     journal: [
       makeEntry({
         id: 'j_1',

@@ -31,6 +31,7 @@ import {
   ORGANIZER_DIR,
   type AddAssociationInput,
   type AddTacticalActionInput,
+  type AddTacticalRoutineInput,
   type CreateGoalInput,
   type CreatePurposeInput,
   type CreateTacticalInput,
@@ -47,10 +48,13 @@ import {
   type TacticalAction,
   type TacticalActionStatus,
   type TacticalAssociation,
+  type TacticalRoutine,
+  type TacticalRoutineStatus,
   type UpdateGoalInput,
   type UpdatePurposeInput,
   type UpdateTacticalActionInput,
-  type UpdateTacticalInput
+  type UpdateTacticalInput,
+  type UpdateTacticalRoutineInput
 } from '../shared/types'
 
 const MAX_TITLE_FILENAME_LEN = 80
@@ -459,6 +463,7 @@ function requireNonEmpty(value: string, label: string): string {
 }
 
 const VALID_ACTION_STATUSES = new Set<TacticalActionStatus>(['planned', 'done', 'cancelled'])
+const VALID_ROUTINE_STATUSES = new Set<TacticalRoutineStatus>(['ongoing', 'stopped'])
 const ACTION_DUE_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 const ACTION_DUE_DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/
 
@@ -519,6 +524,35 @@ function normalizeActionStatus(
   if (value === undefined) return fallback
   if (!VALID_ACTION_STATUSES.has(value)) {
     throw new Error(`Invalid action status '${String(value)}': expected 'planned', 'done', or 'cancelled'.`)
+  }
+  return value
+}
+
+function normalizeOptionalEndDate(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+
+  const dateMatch = ACTION_DUE_DATE_RE.exec(trimmed)
+  if (!dateMatch) {
+    throw new Error(`Invalid routine endDate '${trimmed}': expected 'YYYY-MM-DD'.`)
+  }
+  const year = Number(dateMatch[1])
+  const month = Number(dateMatch[2])
+  const day = Number(dateMatch[3])
+  if (!isValidCalendarDate(year, month, day)) {
+    throw new Error(`Invalid routine end date: '${trimmed}'.`)
+  }
+  return trimmed
+}
+
+function normalizeRoutineStatus(
+  value: TacticalRoutineStatus | undefined,
+  fallback: TacticalRoutineStatus
+): TacticalRoutineStatus {
+  if (value === undefined) return fallback
+  if (!VALID_ROUTINE_STATUSES.has(value)) {
+    throw new Error(`Invalid routine status '${String(value)}': expected 'ongoing' or 'stopped'.`)
   }
   return value
 }
@@ -698,6 +732,9 @@ export class OrganizerStore {
       const tacticalEntity = entity as OrganizerTactical
       if (!Array.isArray(tacticalEntity.actions)) {
         tacticalEntity.actions = []
+      }
+      if (!Array.isArray(tacticalEntity.routines)) {
+        tacticalEntity.routines = []
       }
     }
     return { entity, diskHash }
@@ -1260,6 +1297,7 @@ export class OrganizerStore {
         status: input.status ?? 'active',
         associations: [],
         actions: [],
+        routines: [],
         journal: [],
         private: isPrivate,
         createdAt: now,
@@ -1596,6 +1634,100 @@ export class OrganizerStore {
         return false
       }
       tactical.actions.splice(idx, 1)
+      tactical.updatedAt = new Date().toISOString()
+      await this.saveEntity('tactical-goals', tactical, entry, diskHash)
+      return true
+    })
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tactical Goal Routines
+  // ---------------------------------------------------------------------------
+
+  async addRoutine(tacticalId: string, input: AddTacticalRoutineInput): Promise<TacticalRoutine> {
+    return this.runSerialized(async () => {
+      const label = requireNonEmpty(input.label, 'Routine label')
+      const endDate = normalizeOptionalEndDate(input.endDate)
+      const status = normalizeRoutineStatus(input.status, 'ongoing')
+
+      const entry = this.requireEntry('tactical-goals', tacticalId, 'Tactical goal')
+      const { entity: tactical, diskHash } = await this.readEntityWithMeta<OrganizerTactical>(
+        'tactical-goals',
+        entry
+      )
+
+      const now = new Date().toISOString()
+      const created: TacticalRoutine = {
+        id: randomUUID(),
+        label,
+        endDate,
+        status,
+        createdAt: now,
+        updatedAt: now
+      }
+      tactical.routines.push(created)
+      tactical.updatedAt = now
+      await this.saveEntity('tactical-goals', tactical, entry, diskHash)
+      return { ...created }
+    })
+  }
+
+  async updateRoutine(
+    tacticalId: string,
+    routineId: string,
+    patch: UpdateTacticalRoutineInput
+  ): Promise<TacticalRoutine> {
+    return this.runSerialized(async () => {
+      const entry = this.requireEntry('tactical-goals', tacticalId, 'Tactical goal')
+      const { entity: tactical, diskHash } = await this.readEntityWithMeta<OrganizerTactical>(
+        'tactical-goals',
+        entry
+      )
+
+      const target = tactical.routines.find((item) => item.id === routineId)
+      if (!target) {
+        throw new Error(`Routine not found: ${routineId}`)
+      }
+
+      const nextLabel =
+        patch.label !== undefined ? requireNonEmpty(patch.label, 'Routine label') : target.label
+      const nextEndDate =
+        patch.endDate !== undefined ? normalizeOptionalEndDate(patch.endDate) : target.endDate
+      const nextStatus =
+        patch.status !== undefined ? normalizeRoutineStatus(patch.status, target.status) : target.status
+
+      if (
+        nextLabel === target.label &&
+        nextEndDate === target.endDate &&
+        nextStatus === target.status
+      ) {
+        return { ...target }
+      }
+
+      const now = new Date().toISOString()
+      target.label = nextLabel
+      target.endDate = nextEndDate
+      target.status = nextStatus
+      target.updatedAt = now
+      tactical.updatedAt = now
+      await this.saveEntity('tactical-goals', tactical, entry, diskHash)
+      return { ...target }
+    })
+  }
+
+  async deleteRoutine(tacticalId: string, routineId: string): Promise<boolean> {
+    return this.runSerialized(async () => {
+      const entry = this.requireEntry('tactical-goals', tacticalId, 'Tactical goal')
+      const { entity: tactical, diskHash } = await this.readEntityWithMeta<OrganizerTactical>(
+        'tactical-goals',
+        entry
+      )
+
+      const idx = tactical.routines.findIndex((item) => item.id === routineId)
+      if (idx === -1) {
+        return false
+      }
+      tactical.routines.splice(idx, 1)
       tactical.updatedAt = new Date().toISOString()
       await this.saveEntity('tactical-goals', tactical, entry, diskHash)
       return true

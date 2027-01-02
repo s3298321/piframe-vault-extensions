@@ -142,4 +142,105 @@ describe('OrganizerStore (vault-organizer spec + .vlock privacy)', () => {
     writeFileSync(path.join(goalsDir, `Dup Goal--${dupId}.json.vlock`), 'VLOCK', 'utf8')
     expect(store.resolvePublicEntityLocation('goal', dupId)).toBeNull()
   })
+
+  it('supports routine CRUD without altering tactical state, validates endDate/status/label, handles legacy JSON, and works on private .vlock tacticals', async () => {
+    layer.setupPassword(vaultDir, 'vault-pass')
+    const store = new OrganizerStore({ vaultPath: vaultDir, privacy })
+
+    const t = await store.createTactical({ title: 'Run 10K Prep', state: 'requires_action' })
+    expect(t.routines).toEqual([])
+
+    // Add routine with defaults (status: 'ongoing', endDate: null)
+    const r1 = await store.addRoutine(t.id, { label: '  30m Zone 2 run  ' })
+    expect(r1.label).toBe('30m Zone 2 run')
+    expect(r1.endDate).toBeNull()
+    expect(r1.status).toBe('ongoing')
+
+    // Update label, endDate, status, then clear endDate via '' and null
+    const r1Updated = await store.updateRoutine(t.id, r1.id, {
+      label: '40m Zone 2 run',
+      endDate: '2027-04-01',
+      status: 'stopped'
+    })
+    expect(r1Updated.label).toBe('40m Zone 2 run')
+    expect(r1Updated.endDate).toBe('2027-04-01')
+    expect(r1Updated.status).toBe('stopped')
+
+    const r1Cleared = await store.updateRoutine(t.id, r1.id, { endDate: '' })
+    expect(r1Cleared.endDate).toBeNull()
+
+    const r1ReSet = await store.updateRoutine(t.id, r1.id, { endDate: '2027-05-01' })
+    expect(r1ReSet.endDate).toBe('2027-05-01')
+
+    const r1ClearedNull = await store.updateRoutine(t.id, r1.id, { endDate: null })
+    expect(r1ClearedNull.endDate).toBeNull()
+
+    // Validation rejects empty label, invalid calendar date, datetime, invalid status
+    await expect(store.addRoutine(t.id, { label: '   ' })).rejects.toThrow(/empty/i)
+    await expect(store.addRoutine(t.id, { label: 'Bad date', endDate: '2027-02-30' })).rejects.toThrow(
+      /date/i
+    )
+    await expect(
+      store.addRoutine(t.id, { label: 'Datetime rejected', endDate: '2027-04-01T09:00' })
+    ).rejects.toThrow(/YYYY-MM-DD/i)
+    await expect(
+      store.addRoutine(t.id, { label: 'Bad status', status: 'paused' as never })
+    ).rejects.toThrow(/status/i)
+
+    // Delete returns true then false; tactical state remains untouched
+    expect(await store.deleteRoutine(t.id, r1.id)).toBe(true)
+    expect(await store.deleteRoutine(t.id, r1.id)).toBe(false)
+
+    const snapAfterCrud = await store.getSnapshot()
+    const reloadedT = snapAfterCrud.tacticals.find((x) => x.id === t.id)!
+    expect(reloadedT.state).toBe('requires_action')
+    expect(reloadedT.routines).toEqual([])
+
+    // Legacy tactical JSON without `routines` key loads cleanly and supports addRoutine
+    const legacyId = 'tg_legacy_no_routines'
+    writeFileSync(
+      path.join(vaultDir, `organizer/tactical-goals/Legacy Card--${legacyId}.json`),
+      JSON.stringify({
+        id: legacyId,
+        strategicGoalId: null,
+        title: 'Legacy Card',
+        objective: '',
+        result: '',
+        targetDate: null,
+        state: 'waiting',
+        status: 'active',
+        associations: [],
+        actions: [],
+        journal: [],
+        private: false,
+        createdAt: '2027-01-01T08:00:00.000Z',
+        updatedAt: '2027-01-01T08:00:00.000Z'
+      }),
+      'utf8'
+    )
+    const legacySnap = await store.getSnapshot()
+    expect(legacySnap.tacticals.find((x) => x.id === legacyId)?.routines).toEqual([])
+    const addedLegacy = await store.addRoutine(legacyId, { label: 'Weekly check-in' })
+    expect(addedLegacy.id).toBeTruthy()
+    expect((await store.getSnapshot()).tacticals.find((x) => x.id === legacyId)?.state).toBe('waiting')
+
+    // Private .json.vlock tactical goal routine CRUD + hidden when locked
+    const privT = await store.createTactical({ title: 'Private Habit', private: true })
+    const privR = await store.addRoutine(privT.id, {
+      label: 'Evening reflection',
+      endDate: '2027-06-01'
+    })
+    expect(privR.label).toBe('Evening reflection')
+    expect((await store.getSnapshot()).tacticals.find((x) => x.id === privT.id)?.routines).toHaveLength(1)
+
+    layer.lock()
+    const lockedSnap = await store.getSnapshot()
+    expect(lockedSnap.tacticals.find((x) => x.id === privT.id)).toBeUndefined()
+
+    layer.unlock(vaultDir, 'vault-pass')
+    const unlockedSnap = await store.getSnapshot()
+    expect(unlockedSnap.tacticals.find((x) => x.id === privT.id)?.routines[0]?.label).toBe(
+      'Evening reflection'
+    )
+  })
 })

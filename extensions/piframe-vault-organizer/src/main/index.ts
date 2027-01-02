@@ -32,6 +32,7 @@ import {
   type OrganizerSnapshot,
   type PiframeMainContext,
   type TacticalActionStatus,
+  type TacticalRoutineStatus,
   type TacticalState,
   type ProjectTreeNode
 } from '../shared/types'
@@ -52,6 +53,7 @@ const VALID_TACTICAL_STATES = new Set<TacticalState>([
   'done'
 ])
 const VALID_ACTION_STATUSES = new Set<TacticalActionStatus>(['planned', 'done', 'cancelled'])
+const VALID_ROUTINE_STATUSES = new Set<TacticalRoutineStatus>(['ongoing', 'stopped'])
 
 export interface OrganizerGlobalBridge {
   vaultPath: string | null
@@ -180,6 +182,18 @@ function optionalActionStatus(
     throw new Error(`Invalid '${field}' parameter: expected 'planned', 'done', or 'cancelled'.`)
   }
   return value as TacticalActionStatus
+}
+
+function optionalRoutineStatus(
+  obj: Record<string, unknown>,
+  field: string
+): TacticalRoutineStatus | undefined {
+  const value = obj[field]
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || !VALID_ROUTINE_STATUSES.has(value as TacticalRoutineStatus)) {
+    throw new Error(`Invalid '${field}' parameter: expected 'ongoing' or 'stopped'.`)
+  }
+  return value as TacticalRoutineStatus
 }
 
 function normalizeRelPath(relPath: string): string {
@@ -683,6 +697,42 @@ export function activate(ctx: PiframeMainContext): () => void {
     const deleted = await requireStore().deleteAction(
       requireString(rec, 'tacticalId'),
       requireString(rec, 'actionId')
+    )
+    if (deleted) emitChanged()
+    return { deleted }
+  })
+
+  ctx.registerRpc('organizer.addRoutine', async (params) => {
+    const rec = asRecord(params)
+    const created = await requireStore().addRoutine(requireString(rec, 'tacticalId'), {
+      label: requireString(rec, 'label'),
+      endDate: optionalNullableString(rec, 'endDate'),
+      status: optionalRoutineStatus(rec, 'status')
+    })
+    emitChanged()
+    return created
+  })
+
+  ctx.registerRpc('organizer.updateRoutine', async (params) => {
+    const rec = asRecord(params)
+    const updated = await requireStore().updateRoutine(
+      requireString(rec, 'tacticalId'),
+      requireString(rec, 'routineId'),
+      {
+        label: optionalString(rec, 'label'),
+        endDate: optionalNullableString(rec, 'endDate'),
+        status: optionalRoutineStatus(rec, 'status')
+      }
+    )
+    emitChanged()
+    return updated
+  })
+
+  ctx.registerRpc('organizer.deleteRoutine', async (params) => {
+    const rec = asRecord(params)
+    const deleted = await requireStore().deleteRoutine(
+      requireString(rec, 'tacticalId'),
+      requireString(rec, 'routineId')
     )
     if (deleted) emitChanged()
     return { deleted }
