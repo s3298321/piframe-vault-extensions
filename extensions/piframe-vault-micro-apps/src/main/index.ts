@@ -76,7 +76,7 @@ function parseUnmountParams(params: unknown): VaultMicroAppsUnmountParams {
   }
 }
 
-export function activate(ctx: PiframeMainContext): () => void {
+export function activate(ctx: PiframeMainContext): () => Promise<void> {
   const manager = new VaultMicroAppManager({
     getProjectPath: () => ctx.projectPath,
     getSettings: () => ctx.settings.getAll('effective')
@@ -174,7 +174,7 @@ export function activate(ctx: PiframeMainContext): () => void {
     unsubChange()
     unregisterActions()
     unregisterService?.()
-    void manager.dispose()
+    return manager.dispose()
   }
 }
 

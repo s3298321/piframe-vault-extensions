@@ -434,6 +434,60 @@ describe('piframe-vault-micro-apps Settings UI', () => {
     unmount()
   })
 
+  it('preserves fresher vaultMicroApps.changed state when slow initial getStatus resolves or rejects later', async () => {
+    let resolveInitialStatus!: (value: VaultMicroAppsStatus) => void
+    const initialStatusPromise = new Promise<VaultMicroAppsStatus>((resolve) => {
+      resolveInitialStatus = resolve
+    })
+
+    const fake = createFakeSettingsContext({
+      rpcImpl: (method) => {
+        if (method === 'vaultMicroApps.getStatus') return initialStatusPromise
+        return undefined
+      }
+    })
+
+    const unmount = mountTracked(fake.ctx)
+    const newerApp = makeApp({
+      appId: 'app-fresh',
+      rootRelPath: 'workspace/fresh-app',
+      port: 54321
+    })
+
+    fake.emitStatus({ projectOpen: true, apps: [newerApp] })
+    expect(container.textContent).toContain('workspace/fresh-app')
+    expect(container.textContent).toContain('127.0.0.1:54321')
+
+    resolveInitialStatus({ projectOpen: true, apps: [] })
+    await flushPromises()
+
+    expect(container.textContent).toContain('workspace/fresh-app')
+    expect(container.textContent).toContain('127.0.0.1:54321')
+    unmount()
+
+    // Rejecting slow initial getStatus after a push event must not replace state or show an error banner.
+    let rejectInitialStatus!: (err: Error) => void
+    const failingInitialPromise = new Promise<VaultMicroAppsStatus>((_, reject) => {
+      rejectInitialStatus = reject
+    })
+
+    const fake2 = createFakeSettingsContext({
+      rpcImpl: (method) => {
+        if (method === 'vaultMicroApps.getStatus') return failingInitialPromise
+        return undefined
+      }
+    })
+
+    const unmount2 = mountTracked(fake2.ctx)
+    fake2.emitStatus({ projectOpen: true, apps: [newerApp] })
+    rejectInitialStatus(new Error('late stale failure'))
+    await flushPromises()
+
+    expect(container.textContent).toContain('workspace/fresh-app')
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    unmount2()
+  })
+
   it('cleans up injected style tag and event listeners on unmount and uses only CSS variables in styles.css', async () => {
     const fake = createFakeSettingsContext()
     const unmount = mountTracked(fake.ctx)

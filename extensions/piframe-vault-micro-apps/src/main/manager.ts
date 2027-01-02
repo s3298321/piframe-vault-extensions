@@ -63,6 +63,15 @@ interface PendingMount {
   promise: Promise<RunningMicroApp>
 }
 
+interface PendingRestart {
+  appId: string
+  realRootDir: string
+  rootRelPath: string
+  defaultEntryRelPath: string
+  cancelled: boolean
+  promise: Promise<VaultMicroAppsMountResult>
+}
+
 interface ResolvedMountTarget {
   realRootDir: string
   rootRelPath: string
@@ -286,6 +295,7 @@ export class VaultMicroAppManager {
 
   private readonly apps = new Map<string, RunningMicroApp>()
   private readonly pendingMounts = new Map<string, PendingMount>()
+  private readonly pendingRestarts = new Map<string, PendingRestart>()
   private readonly listeners = new Set<(status: VaultMicroAppsStatus) => void>()
 
   private disposed = false
@@ -334,6 +344,13 @@ export class VaultMicroAppManager {
   }
 
   async mount(params: VaultMicroAppsMountParams): Promise<VaultMicroAppsMountResult> {
+    return this.mountInternal(params)
+  }
+
+  private async mountInternal(
+    params: VaultMicroAppsMountParams,
+    options?: { fromRestart?: boolean }
+  ): Promise<VaultMicroAppsMountResult> {
     this.assertNotDisposed()
     const realProjectPath = this.requireProjectRealPath()
     if (params.allowNetwork !== undefined && typeof params.allowNetwork !== 'boolean') {
@@ -341,6 +358,9 @@ export class VaultMicroAppManager {
     }
 
     const target = resolveMountTarget(realProjectPath, params.path, params.entry)
+    if (!options?.fromRestart && this.pendingRestarts.has(target.realRootDir)) {
+      throw new Error(`Micro-app "${target.rootRelPath}" is currently restarting; try again.`)
+    }
     const currentSettings = this.getSettings()
 
     // Hard security ceiling: settings.allowNetwork === false forbids opting in.
@@ -452,13 +472,88 @@ export class VaultMicroAppManager {
 
   async restart(params: VaultMicroAppsUnmountParams = {}): Promise<VaultMicroAppsMountResult> {
     this.assertNotDisposed()
-    const running = this.findRunningApp(params.appId, params.path)
+    if (!params.appId && !params.path) {
+      throw new Error("Missing required 'appId' or 'path' parameter.")
+    }
+
+    const targetRealRoot = this.resolveTargetRoot(params.appId, params.path, true)
+    if (targetRealRoot) {
+      const existingRestart = this.pendingRestarts.get(targetRealRoot)
+      if (existingRestart) {
+        if (existingRestart.cancelled) {
+          throw new Error(
+            `Micro-app restart for "${existingRestart.rootRelPath}" was cancelled.`
+          )
+        }
+        return existingRestart.promise
+      }
+    }
+
+    const running = targetRealRoot ? this.apps.get(targetRealRoot) ?? null : null
     if (!running) {
       throw new Error('Micro-app is not currently running.')
     }
-    const { appId, rootRelPath, defaultEntryRelPath } = running
-    await this.unmount({ appId })
-    return this.mount({ path: rootRelPath, entry: defaultEntryRelPath })
+
+    const { appId, realRootDir, rootRelPath, defaultEntryRelPath } = running
+    const restartRecord: PendingRestart = {
+      appId,
+      realRootDir,
+      rootRelPath,
+      defaultEntryRelPath,
+      cancelled: false,
+      promise: Promise.resolve(null as unknown as VaultMicroAppsMountResult)
+    }
+
+    restartRecord.promise = (async () => {
+      const pendingBefore = this.pendingMounts.get(realRootDir)
+      if (pendingBefore) {
+        pendingBefore.cancelled = true
+      }
+
+      let stoppedRunning = false
+      if (this.apps.get(realRootDir) === running) {
+        this.apps.delete(realRootDir)
+        stoppedRunning = true
+      }
+
+      await running.server.close()
+      if (pendingBefore) {
+        await pendingBefore.promise.catch(() => {})
+      }
+
+      if (this.disposed || restartRecord.cancelled) {
+        if (stoppedRunning && !this.disposed) {
+          this.emitChanged()
+        }
+        throw new Error(`Micro-app restart for "${rootRelPath}" was cancelled.`)
+      }
+
+      let result: VaultMicroAppsMountResult
+      try {
+        result = await this.mountInternal(
+          { path: rootRelPath, entry: defaultEntryRelPath },
+          { fromRestart: true }
+        )
+      } catch (err) {
+        if (stoppedRunning && !this.disposed) {
+          this.emitChanged()
+        }
+        throw err
+      }
+
+      if (this.disposed || restartRecord.cancelled) {
+        throw new Error(`Micro-app restart for "${rootRelPath}" was cancelled.`)
+      }
+
+      return result
+    })().finally(() => {
+      if (this.pendingRestarts.get(realRootDir) === restartRecord) {
+        this.pendingRestarts.delete(realRootDir)
+      }
+    })
+
+    this.pendingRestarts.set(realRootDir, restartRecord)
+    return restartRecord.promise
   }
 
   async unmount(params: VaultMicroAppsUnmountParams = {}): Promise<{ stopped: boolean }> {
@@ -466,17 +561,21 @@ export class VaultMicroAppManager {
       throw new Error("Missing required 'appId' or 'path' parameter.")
     }
 
-    const targetRealRoot = this.resolveTargetRootForStop(params.appId, params.path)
+    const targetRealRoot = this.resolveTargetRoot(params.appId, params.path, true)
     if (!targetRealRoot) {
       return { stopped: false }
     }
 
+    const pendingRestart = this.pendingRestarts.get(targetRealRoot)
     const pending = this.pendingMounts.get(targetRealRoot)
     const running = this.apps.get(targetRealRoot)
-    if (!pending && !running) {
+    if (!pendingRestart && !pending && !running) {
       return { stopped: false }
     }
 
+    if (pendingRestart) {
+      pendingRestart.cancelled = true
+    }
     if (pending) {
       pending.cancelled = true
     }
@@ -489,6 +588,9 @@ export class VaultMicroAppManager {
     if (pending) {
       await pending.promise.catch(() => {})
     }
+    if (pendingRestart) {
+      await pendingRestart.promise.catch(() => {})
+    }
 
     if (running && !this.disposed) {
       this.emitChanged()
@@ -498,6 +600,11 @@ export class VaultMicroAppManager {
   }
 
   async unmountAll(): Promise<{ stoppedCount: number }> {
+    const pendingRestarts = Array.from(this.pendingRestarts.values())
+    for (const pendingRestart of pendingRestarts) {
+      pendingRestart.cancelled = true
+    }
+
     const pendings = Array.from(this.pendingMounts.values())
     for (const pending of pendings) {
       pending.cancelled = true
@@ -508,7 +615,8 @@ export class VaultMicroAppManager {
 
     await Promise.allSettled([
       ...runnings.map((entry) => entry.server.close()),
-      ...pendings.map((pending) => pending.promise.catch(() => {}))
+      ...pendings.map((pending) => pending.promise.catch(() => {})),
+      ...pendingRestarts.map((pendingRestart) => pendingRestart.promise.catch(() => {}))
     ])
 
     const stoppedCount = runnings.length
@@ -684,29 +792,15 @@ export class VaultMicroAppManager {
     if (!appId && !rawPath) {
       throw new Error("Missing required 'appId' or 'path' parameter.")
     }
-    let byId: RunningMicroApp | null = null
-    if (appId !== undefined) {
-      for (const entry of this.apps.values()) {
-        if (entry.appId === appId) {
-          byId = entry
-          break
-        }
-      }
-    }
-
-    if (rawPath === undefined) {
-      return byId
-    }
-
-    const realRoot = this.resolveTargetRootForStop(undefined, rawPath)
-    const byPath = realRoot ? this.apps.get(realRoot) ?? null : null
-    if (appId !== undefined && byId && byPath && byId.realRootDir !== byPath.realRootDir) {
-      throw new Error('Provided appId and path refer to different micro-apps.')
-    }
-    return byId ?? byPath
+    const realRoot = this.resolveTargetRoot(appId, rawPath, false)
+    return realRoot ? this.apps.get(realRoot) ?? null : null
   }
 
-  private resolveTargetRootForStop(appId?: string, rawPath?: string): string | null {
+  private resolveTargetRoot(
+    appId: string | undefined,
+    rawPath: string | undefined,
+    includePending: boolean
+  ): string | null {
     let rootFromId: string | null = null
     if (appId !== undefined) {
       for (const entry of this.apps.values()) {
@@ -715,9 +809,17 @@ export class VaultMicroAppManager {
           break
         }
       }
-      if (!rootFromId) {
+      if (!rootFromId && includePending) {
         for (const [realRoot, pending] of this.pendingMounts) {
           if (pending.appId === appId) {
+            rootFromId = realRoot
+            break
+          }
+        }
+      }
+      if (!rootFromId && includePending) {
+        for (const [realRoot, pendingRestart] of this.pendingRestarts) {
+          if (pendingRestart.appId === appId) {
             rootFromId = realRoot
             break
           }
@@ -746,21 +848,34 @@ export class VaultMicroAppManager {
     } catch (err) {
       const code = (err as NodeJS.ErrnoException | undefined)?.code
       if (code === 'ENOENT' || code === 'ENOTDIR') {
-        // Allow stopping an already-running app whose folder/file was deleted from disk.
-        const parentRel = isHtmlPath(relPath) && segments.length >= 2
-          ? segments.slice(0, -1).join('/')
-          : null
+        // Allow targeting an already-running (or pending) app whose folder/file was deleted from disk.
+        const parentRel =
+          isHtmlPath(relPath) && segments.length >= 2 ? segments.slice(0, -1).join('/') : null
         for (const entry of this.apps.values()) {
-          if (entry.rootRelPath === relPath || (parentRel !== null && entry.rootRelPath === parentRel)) {
+          if (
+            entry.rootRelPath === relPath ||
+            (parentRel !== null && entry.rootRelPath === parentRel)
+          ) {
             rootFromPath = entry.realRootDir
             break
           }
         }
-        if (!rootFromPath) {
+        if (!rootFromPath && includePending) {
           for (const [realRoot, pending] of this.pendingMounts) {
             if (
               pending.rootRelPath === relPath ||
               (parentRel !== null && pending.rootRelPath === parentRel)
+            ) {
+              rootFromPath = realRoot
+              break
+            }
+          }
+        }
+        if (!rootFromPath && includePending) {
+          for (const [realRoot, pendingRestart] of this.pendingRestarts) {
+            if (
+              pendingRestart.rootRelPath === relPath ||
+              (parentRel !== null && pendingRestart.rootRelPath === parentRel)
             ) {
               rootFromPath = realRoot
               break
@@ -772,10 +887,25 @@ export class VaultMicroAppManager {
       }
     }
 
-    if (rootFromId && rootFromPath && rootFromId !== rootFromPath) {
-      throw new Error('Provided appId and path refer to different micro-apps.')
+    if (appId !== undefined) {
+      if (rootFromId) {
+        if (rootFromPath !== rootFromId) {
+          throw new Error('Provided appId and path refer to different micro-apps.')
+        }
+        return rootFromId
+      }
+      if (
+        rootFromPath &&
+        (this.apps.has(rootFromPath) ||
+          (includePending &&
+            (this.pendingMounts.has(rootFromPath) || this.pendingRestarts.has(rootFromPath))))
+      ) {
+        throw new Error('Provided appId and path refer to different micro-apps.')
+      }
+      return null
     }
-    return rootFromId ?? rootFromPath
+
+    return rootFromPath
   }
 
   private toSummary(

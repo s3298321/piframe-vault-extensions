@@ -227,6 +227,7 @@ export default function mount(
       const res = await ctx.rpc.call<VaultMicroAppsActionResult>(method, params)
       if (disposed) return null
       if (res?.status) {
+        statusLoadSeq += 1
         status = res.status
         statusLoaded = true
       }
@@ -432,7 +433,9 @@ export default function mount(
             .then((res) => {
               if (disposed) return
               if (res?.status) {
+                statusLoadSeq += 1
                 status = res.status
+                statusLoaded = true
               }
               if (!res?.ok) {
                 banner = { tone: 'err', message: res?.error || 'Failed to stop all micro-apps.' }
@@ -693,6 +696,7 @@ export default function mount(
   const offRpcEvent = ctx.rpc.onEvent?.((event) => {
     if (disposed) return
     if (event.event === EVENT_VAULT_MICRO_APPS_CHANGED && event.payload) {
+      statusLoadSeq += 1
       status = event.payload as VaultMicroAppsStatus
       statusLoaded = true
       renderApps()

@@ -487,6 +487,301 @@ describe('VaultMicroAppManager', () => {
     expect(capturedExtra).toEqual(['.pi', '.piframe'])
   })
 
+  it('fails closed when explicit appId does not match path (never falls back to path)', async () => {
+    manager = new VaultMicroAppManager({
+      getProjectPath: () => projectDir,
+      getSettings: () => ({ ...DEFAULT_VAULT_MICRO_APPS_SETTINGS }),
+      openBrowser: openBrowserSpy
+    })
+
+    const mounted = await manager.mount({ path: 'workspace/diet' })
+
+    expect(() =>
+      manager!.createLaunchUrl({ appId: 'nonexistent', path: 'workspace/diet' })
+    ).toThrow(/different micro-apps/i)
+    await expect(
+      manager.openInBrowser({ appId: 'nonexistent', path: 'workspace/diet' })
+    ).rejects.toThrow(/different micro-apps/i)
+    await expect(
+      manager.restart({ appId: 'nonexistent', path: 'workspace/diet' })
+    ).rejects.toThrow(/different micro-apps/i)
+    await expect(
+      manager.unmount({ appId: 'nonexistent', path: 'workspace/diet' })
+    ).rejects.toThrow(/different micro-apps/i)
+    await expect(
+      manager.unmount({ appId: mounted.app.appId, path: 'workspace/diet/notes.txt' })
+    ).rejects.toThrow(/different micro-apps/i)
+
+    // Unknown appId with a non-running path cleanly reports stopped: false.
+    await expect(
+      manager.unmount({ appId: 'nonexistent', path: 'workspace/plain-folder' })
+    ).resolves.toEqual({ stopped: false })
+
+    // Running app at workspace/diet must remain untouched and serving.
+    expect(openBrowserSpy).not.toHaveBeenCalled()
+    expect(manager.list()).toHaveLength(1)
+    expect(manager.list()[0].appId).toBe(mounted.app.appId)
+    const launchRes = await httpGet(mounted.launchUrl)
+    const cookiePair = (launchRes.headers['set-cookie']?.[0] ?? '').split(';')[0]
+    const info = await httpGet(`${mounted.app.origin}/_micro_app/info`, {
+      'X-Micro-App': '1',
+      Cookie: cookiePair
+    })
+    expect(info.status).toBe(200)
+  })
+
+  it('serializes concurrent restart() calls onto the same deterministic port with one server', async () => {
+    let createCalls = 0
+    let closeStarts = 0
+    let releaseFirstClose!: () => void
+    const firstCloseGate = new Promise<void>((resolve) => {
+      releaseFirstClose = resolve
+    })
+
+    manager = new VaultMicroAppManager({
+      getProjectPath: () => projectDir,
+      getSettings: () => ({ ...DEFAULT_VAULT_MICRO_APPS_SETTINGS }),
+      openBrowser: openBrowserSpy,
+      createServer: async (options) => {
+        createCalls += 1
+        const callNum = createCalls
+        const real = await createVaultMicroAppServer(options)
+        if (callNum === 1) {
+          const origClose = real.close.bind(real)
+          return {
+            ...real,
+            close: async () => {
+              closeStarts += 1
+              await firstCloseGate
+              return origClose()
+            }
+          }
+        }
+        return real
+      }
+    })
+
+    const mounted = await manager.mount({ path: 'workspace/diet' })
+    const originalPort = mounted.app.port
+    expect(createCalls).toBe(1)
+
+    const restartPromise = Promise.all([
+      manager.restart({ appId: mounted.app.appId }),
+      manager.restart({ appId: mounted.app.appId })
+    ])
+
+    // Wait briefly to ensure both calls entered while old server is still closing.
+    await new Promise((r) => setTimeout(r, 20))
+    expect(closeStarts).toBe(1)
+    expect(createCalls).toBe(1)
+
+    releaseFirstClose()
+    const [resA, resB] = await restartPromise
+
+    expect(createCalls).toBe(2)
+    expect(resA.app.port).toBe(originalPort)
+    expect(resB.app.port).toBe(originalPort)
+    expect(resA.launchUrl).toBe(resB.launchUrl)
+    expect(manager.list()).toHaveLength(1)
+    expect(manager.list()[0].port).toBe(originalPort)
+  })
+
+  it('cancels an in-flight restart() on unmount() or dispose() without resurrecting a server', async () => {
+    // Sub-case 1: unmount() during old server close prevents remount entirely.
+    let createCalls = 0
+    let releaseClose!: () => void
+    const closeGate = new Promise<void>((resolve) => {
+      releaseClose = resolve
+    })
+    let closeStarted!: () => void
+    const closeStartedPromise = new Promise<void>((resolve) => {
+      closeStarted = resolve
+    })
+
+    manager = new VaultMicroAppManager({
+      getProjectPath: () => projectDir,
+      getSettings: () => ({ ...DEFAULT_VAULT_MICRO_APPS_SETTINGS }),
+      openBrowser: openBrowserSpy,
+      createServer: async (options) => {
+        createCalls += 1
+        const callNum = createCalls
+        const real = await createVaultMicroAppServer(options)
+        if (callNum === 1) {
+          const origClose = real.close.bind(real)
+          return {
+            ...real,
+            close: async () => {
+              closeStarted()
+              await closeGate
+              return origClose()
+            }
+          }
+        }
+        return real
+      }
+    })
+
+    const mounted1 = await manager.mount({ path: 'workspace/diet' })
+    const restart1 = manager.restart({ appId: mounted1.app.appId })
+    await closeStartedPromise
+
+    const unmount1 = manager.unmount({ appId: mounted1.app.appId })
+    releaseClose()
+
+    await expect(restart1).rejects.toThrow(/cancelled/i)
+    await expect(unmount1).resolves.toEqual({ stopped: true })
+    expect(createCalls).toBe(1)
+    expect(manager.list()).toHaveLength(0)
+    await waitForPortClosed(mounted1.app.port)
+
+    // Sub-case 2: unmount() during remount createServer closes the remounted server.
+    let remountStarted!: () => void
+    const remountStartedPromise = new Promise<void>((resolve) => {
+      remountStarted = resolve
+    })
+    let releaseRemount!: () => void
+    const remountGate = new Promise<void>((resolve) => {
+      releaseRemount = resolve
+    })
+    let leakedPort = 0
+
+    await manager.dispose()
+    createCalls = 0
+    manager = new VaultMicroAppManager({
+      getProjectPath: () => projectDir,
+      getSettings: () => ({ ...DEFAULT_VAULT_MICRO_APPS_SETTINGS }),
+      openBrowser: openBrowserSpy,
+      createServer: async (options) => {
+        createCalls += 1
+        if (createCalls === 2) {
+          remountStarted()
+          await remountGate
+          const s = await createVaultMicroAppServer(options)
+          leakedPort = s.port
+          return s
+        }
+        return createVaultMicroAppServer(options)
+      }
+    })
+
+    const mounted2 = await manager.mount({ path: 'workspace/diet' })
+    const restart2 = manager.restart({ appId: mounted2.app.appId })
+    await remountStartedPromise
+
+    const unmount2 = manager.unmount({ appId: mounted2.app.appId })
+    releaseRemount()
+
+    await expect(restart2).rejects.toThrow(/cancelled/i)
+    await expect(unmount2).resolves.toEqual({ stopped: true })
+    expect(manager.list()).toHaveLength(0)
+    expect(leakedPort).toBeGreaterThan(0)
+    await waitForPortClosed(leakedPort)
+
+    // Sub-case 3: dispose() during old server close waits for close and prevents remount.
+    await manager.dispose()
+    createCalls = 0
+    let disposeCloseStarted!: () => void
+    const disposeCloseStartedPromise = new Promise<void>((resolve) => {
+      disposeCloseStarted = resolve
+    })
+    let releaseDisposeClose!: () => void
+    const disposeCloseGate = new Promise<void>((resolve) => {
+      releaseDisposeClose = resolve
+    })
+
+    manager = new VaultMicroAppManager({
+      getProjectPath: () => projectDir,
+      getSettings: () => ({ ...DEFAULT_VAULT_MICRO_APPS_SETTINGS }),
+      openBrowser: openBrowserSpy,
+      createServer: async (options) => {
+        createCalls += 1
+        const callNum = createCalls
+        const real = await createVaultMicroAppServer(options)
+        if (callNum === 1) {
+          const origClose = real.close.bind(real)
+          return {
+            ...real,
+            close: async () => {
+              disposeCloseStarted()
+              await disposeCloseGate
+              return origClose()
+            }
+          }
+        }
+        return real
+      }
+    })
+
+    const mounted3 = await manager.mount({ path: 'workspace/diet' })
+    const restart3 = manager.restart({ appId: mounted3.app.appId })
+    await disposeCloseStartedPromise
+
+    let disposeSettled = false
+    const disposePromise = manager.dispose().then(() => {
+      disposeSettled = true
+    })
+    await new Promise((r) => setTimeout(r, 15))
+    expect(disposeSettled).toBe(false)
+
+    releaseDisposeClose()
+    await expect(restart3).rejects.toThrow(/cancelled/i)
+    await disposePromise
+    expect(disposeSettled).toBe(true)
+    expect(createCalls).toBe(1)
+    expect(manager.list()).toHaveLength(0)
+    await waitForPortClosed(mounted3.app.port)
+  })
+
+  it('dispose() resolves only after all running servers finish closing', async () => {
+    const closeGates: Array<() => void> = []
+    manager = new VaultMicroAppManager({
+      getProjectPath: () => projectDir,
+      getSettings: () => ({ ...DEFAULT_VAULT_MICRO_APPS_SETTINGS }),
+      openBrowser: openBrowserSpy,
+      createServer: async (options) => {
+        const real = await createVaultMicroAppServer(options)
+        const origClose = real.close.bind(real)
+        let release!: () => void
+        const gate = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        closeGates.push(release)
+        return {
+          ...real,
+          close: async () => {
+            await gate
+            return origClose()
+          }
+        }
+      }
+    })
+
+    const appA = await manager.mount({ path: 'workspace/diet' })
+    const appB = await manager.mount({ path: 'workspace/recorder/Recorder.html' })
+    expect(closeGates).toHaveLength(2)
+
+    let settled = false
+    const disposePromise = manager.dispose().then(() => {
+      settled = true
+    })
+    await new Promise((r) => setTimeout(r, 15))
+    expect(settled).toBe(false)
+
+    closeGates[0]()
+    await new Promise((r) => setTimeout(r, 15))
+    expect(settled).toBe(false)
+
+    closeGates[1]()
+    await disposePromise
+    expect(settled).toBe(true)
+    await expect(
+      httpGet(`${appA.app.origin}/_micro_app/info`, { 'X-Micro-App': '1' })
+    ).rejects.toThrow()
+    await expect(
+      httpGet(`${appB.app.origin}/_micro_app/info`, { 'X-Micro-App': '1' })
+    ).rejects.toThrow()
+  })
+
   it('registers vault.micro-apps service, RPCs, emits changed events on mount/settings/stop, and cleans up on deactivate', async () => {
     const fake = createFakeContext(projectDir)
     const deactivate = activate(fake.ctx)
@@ -533,10 +828,45 @@ describe('VaultMicroAppManager', () => {
 
     const restartedPort = restartRpc.app!.port
 
-    // Deactivate unregisters service/actions and closes the listening HTTP server.
-    deactivate()
-    expect(fake.unregisteredService).toHaveBeenCalledTimes(1)
-    expect(fake.unregisteredActions).toHaveBeenCalledTimes(1)
-    await waitForPortClosed(restartedPort)
+    // Deactivate unregisters service/actions synchronously and returns manager.dispose() promise.
+    const origDispose = VaultMicroAppManager.prototype.dispose
+    let releaseDispose!: () => void
+    let disposeStarted = false
+    const disposeSpy = vi
+      .spyOn(VaultMicroAppManager.prototype, 'dispose')
+      .mockImplementation(function (this: VaultMicroAppManager) {
+        disposeStarted = true
+        const real = origDispose.call(this)
+        return new Promise<void>((resolve, reject) => {
+          releaseDispose = () => {
+            void real.then(resolve, reject)
+          }
+        })
+      })
+
+    try {
+      const deactivatePromise = deactivate()
+      expect(deactivatePromise).toBeInstanceOf(Promise)
+      expect(fake.unregisteredService).toHaveBeenCalledTimes(1)
+      expect(fake.unregisteredActions).toHaveBeenCalledTimes(1)
+      expect(disposeStarted).toBe(true)
+
+      let settled = false
+      void deactivatePromise.then(() => {
+        settled = true
+      })
+      await new Promise((r) => setTimeout(r, 15))
+      expect(settled).toBe(false)
+
+      releaseDispose()
+      await deactivatePromise
+      expect(settled).toBe(true)
+    } finally {
+      disposeSpy.mockRestore()
+    }
+
+    await expect(
+      httpGet(`http://127.0.0.1:${restartedPort}/_micro_app/info`, { 'X-Micro-App': '1' })
+    ).rejects.toThrow()
   })
 })
